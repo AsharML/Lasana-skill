@@ -1,0 +1,24 @@
+[data]
+root = "/kaggle/input/datasets/asharjamal/surgical-dataset"
+task = "BalloonResection"
+camera = "left"
+
+[paths]
+cache = "/kaggle/working/lasana-skill/embeddings"
+outputs = "/kaggle/working/lasana-skill/results"
+upstream = "/kaggle/working/lasana-skill/upstream"
+
+[probe]
+ridge_alpha = 1.0
+
+[teachers.surgmotion]
+model = "surgmotion"
+frames = 64
+fps = 1.0
+crop_size = 256
+
+[teachers.surgrec_jepa]
+model = "surgrec_jepa"
+frames = 16
+source_stride = 4
+crop_size = 224

@@ -1,0 +1,13 @@
+# Teacher and LASANA settings come from frozen_probe.toml.
+[student]
+teacher = "surgmotion"
+variant = "x3d_xs"
+frames = 4
+fps = 2.5
+crop_size = 182
+clips_per_window = 8
+seed = 139
+distill_epochs = 3
+max_windows_per_record = 4
+regression_epochs = 20
+learning_rate = 0.0001

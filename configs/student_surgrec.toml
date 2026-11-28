@@ -1,0 +1,13 @@
+# Optional SurgRec-JEPA pairing. The source indices match the teacher at stride 4.
+[student]
+teacher = "surgrec_jepa"
+variant = "x3d_m"
+frames = 16
+source_stride = 4
+crop_size = 256
+clips_per_window = 1
+seed = 139
+distill_epochs = 3
+max_windows_per_record = 4
+regression_epochs = 20
+learning_rate = 0.0001
