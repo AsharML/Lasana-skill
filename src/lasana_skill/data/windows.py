@@ -1,5 +1,6 @@
 """Deterministic video windows and time-aligned student clips."""
 
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,3 +98,40 @@ def decode_clips(capture, path: Path, indices: np.ndarray, side: int) -> np.ndar
         frames.append(_crop_rgb(frame, side))
         position = int(index) + 1
     return np.stack(frames)[inverse.reshape(indices.shape)]
+
+
+def stream_windows(path: Path, sampling: Sampling, consume) -> VideoInfo:
+    """Decode sequentially and pass one sampled window at a time to consume."""
+    frames = deque(maxlen=sampling.frames)
+    indices = deque(maxlen=sampling.frames)
+    sample_count = 0
+    decoded = 0
+    with open_video(path) as (capture, reported):
+        step = _step(reported, sampling)
+        next_sample = 0
+        while capture.grab():
+            index = decoded
+            decoded += 1
+            if index != next_sample:
+                continue
+            ok, frame = capture.retrieve()
+            if not ok:
+                raise OSError(f"Cannot retrieve frame {index} in {path}")
+            frames.append(_crop_rgb(frame, sampling.crop_size))
+            indices.append(index)
+            sample_count += 1
+            next_sample = round(sample_count * step)
+            if sample_count % sampling.frames == 0:
+                consume(np.asarray(indices, dtype=np.int64), np.stack(frames))
+
+    if not indices:
+        raise OSError(f"No readable frames in {path}")
+    if decoded != reported.frames:
+        print(f"{path.name}: decoded {decoded} frames; container reported {reported.frames}",
+              flush=True)
+    if sample_count % sampling.frames:
+        pad = sampling.frames - len(indices)
+        tail_indices = [*indices, *([indices[-1]] * pad)]
+        tail_frames = [*frames, *([frames[-1]] * pad)]
+        consume(np.asarray(tail_indices, dtype=np.int64), np.stack(tail_frames))
+    return VideoInfo(reported.fps, decoded)
