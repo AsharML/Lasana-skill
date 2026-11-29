@@ -7,6 +7,7 @@ import json
 
 import numpy as np
 import pandas as pd
+from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -40,11 +41,25 @@ def run(study: Study, names: list[str] | None = None, device: str | None = None)
     metadata = {
         "task": study.task, "camera": study.camera, "data_root": str(study.root),
         "probe": {"kind": "ridge", "alpha": study.ridge_alpha, "fit_split": "train"},
-        "split": "val", "teachers": {},
+        "split": "val", "teachers": {}, "skipped_teachers": {},
     }
+    metadata_path = output / "run.json"
     for name in names:
         spec = study.teachers[name]
-        encoder = load_teacher(spec, study.upstream, device)
+        try:
+            encoder = load_teacher(spec, study.upstream, device)
+        except HfHubHTTPError as error:
+            status = getattr(error.response, "status_code", None)
+            access_denied = isinstance(error, GatedRepoError) or status in (401, 403)
+            if spec.model != "surgmotion" or not access_denied:
+                raise
+            reason = "Hugging Face denied access to the SurgMotion checkpoint"
+            metadata["skipped_teachers"][name] = {"reason": reason}
+            metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+            if len(names) == 1:
+                raise
+            print(f"Skipping {name}: {reason}. Continuing with available teachers.", flush=True)
+            continue
         provenance = encoder.provenance
         features = [
             extract(record, spec.sampling, encoder, study.cache)
@@ -73,5 +88,7 @@ def run(study: Study, names: list[str] | None = None, device: str | None = None)
         rows.append({"model": name, **metrics(scores[val], pred)})
         predictions.to_csv(output / "validation_predictions.csv", index=False)
         pd.DataFrame(rows).to_csv(output / "validation_metrics.csv", index=False)
-        (output / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    if not rows:
+        raise RuntimeError(f"No teacher completed validation. See {metadata_path}")
     return pd.DataFrame(rows), output
