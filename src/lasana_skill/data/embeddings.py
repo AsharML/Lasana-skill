@@ -11,7 +11,7 @@ import numpy as np
 
 from lasana_skill.config import Sampling
 from lasana_skill.data.manifest import Recording
-from lasana_skill.data.windows import decode_clips, open_video, window_indices
+from lasana_skill.data.windows import stream_windows
 
 
 @dataclass(frozen=True)
@@ -46,12 +46,15 @@ def extract(record: Recording, sampling: Sampling, encoder, root: Path) -> Featu
                 raise ValueError(f"Invalid embedding cache: {path}")
             return Features(vectors, indices, float(archive["fps"]), int(archive["frames"]))
 
-    with open_video(record.video_path) as (capture, info):
-        indices = window_indices(info, sampling)
-        vectors = np.stack([
-            encoder(decode_clips(capture, record.video_path, window, sampling.crop_size))
-            for window in indices
-        ])
+    windows, embeddings = [], []
+
+    def encode_window(indices, frames):
+        windows.append(indices)
+        embeddings.append(encoder(frames))
+
+    info = stream_windows(record.video_path, sampling, encode_window)
+    indices = np.stack(windows)
+    vectors = np.stack(embeddings)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, suffix=".npz", delete=False) as tmp:
         temporary = Path(tmp.name)
