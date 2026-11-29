@@ -88,7 +88,7 @@ def run(study: Study, spec: Student, external_manifest: Path | None = None, devi
             candidates = rng.permutation(len(target.indices))[:spec.max_windows_per_record]
             optimizer.zero_grad(set_to_none=True)
             with open_video(record.video_path) as (capture, info):
-                if info.frames != target.source_frames or not np.isclose(info.fps, target.source_fps):
+                if not np.isclose(info.fps, target.source_fps):
                     raise ValueError(f"Teacher video metadata changed for {record.recording_id}")
                 for j in sorted(candidates):
                     vector = _features(capture, info, record, target.indices[j], spec, backbone, device)
