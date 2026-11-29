@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
 import hashlib
 from pathlib import Path
 import subprocess
@@ -78,7 +78,7 @@ def _surgmotion(checkpoint: Path, frames: int, resolution: int):
 
 
 def _surgrec(checkpoint: Path, frames: int, resolution: int):
-    from surgrec_video.models.modeling_finetune_videomaev2 import vit_large_patch16_224
+    from surgrec_video.models.modeling_finetune_videomaev2 import VisionTransformer
 
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)["encoder"]
     state = {key.removeprefix("module.backbone."): value for key, value in saved.items()}
@@ -88,7 +88,11 @@ def _surgrec(checkpoint: Path, frames: int, resolution: int):
             state.setdefault(key.removesuffix("qkv.bias") + "q_bias", query)
             state.setdefault(key.removesuffix("qkv.bias") + "v_bias", value)
     has_bias = any(key.endswith(".attn.q_bias") for key in state)
-    model = vit_large_patch16_224(
+    # The upstream ViT-L factory fixes qkv_bias. Use its architecture with the
+    # bias configuration read from this checkpoint.
+    model = VisionTransformer(
+        patch_size=16, embed_dim=1024, depth=24, num_heads=16, mlp_ratio=4,
+        norm_layer=partial(torch.nn.LayerNorm, eps=1e-6), init_values=0.0,
         img_size=resolution, all_frames=frames, tubelet_size=2,
         num_classes=0, use_mean_pooling=True, qkv_bias=has_bias, use_checkpoint=False,
     )
@@ -115,7 +119,8 @@ def load_teacher(spec: Teacher, upstream: Path, device: str | None = None) -> Fr
     revision = subprocess.check_output(
         ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True
     ).strip()
-    checkpoint = spec.checkpoint or Path(hf_hub_download(hub, filename))
+    token = False if spec.model == "surgrec_jepa" else None
+    checkpoint = spec.checkpoint or Path(hf_hub_download(hub, filename, token=token))
     digest = sha256(checkpoint)
     if spec.model == "surgrec_jepa" and digest != SURGREC_SHA256:
         raise ValueError("Expected the released surgrec_jepa.pt checkpoint")
