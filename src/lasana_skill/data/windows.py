@@ -67,14 +67,23 @@ def open_video(path: Path):
         capture.release()
 
 
-def _crop_rgb(frame: np.ndarray, side: int) -> np.ndarray:
+def _resize_short_side(frame: np.ndarray, side: int) -> np.ndarray:
     height, width = frame.shape[:2]
     scale = side / min(height, width)
     size = (round(width * scale), round(height * scale))
     interpolation = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-    resized = cv2.resize(frame, size, interpolation=interpolation)
-    left, top = (size[0] - side) // 2, (size[1] - side) // 2
-    return cv2.cvtColor(resized[top:top + side, left:left + side], cv2.COLOR_BGR2RGB)
+    return cv2.resize(frame, size, interpolation=interpolation)
+
+
+def center_crop(frame: np.ndarray, side: int) -> np.ndarray:
+    height, width = frame.shape[:2]
+    left, top = (width - side) // 2, (height - side) // 2
+    return frame[top:top + side, left:left + side]
+
+
+def _crop_rgb(frame: np.ndarray, side: int) -> np.ndarray:
+    crop = center_crop(_resize_short_side(frame, side), side)
+    return cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
 
 
 def decode_clips(capture, path: Path, indices: np.ndarray, side: int) -> np.ndarray:
@@ -100,10 +109,8 @@ def decode_clips(capture, path: Path, indices: np.ndarray, side: int) -> np.ndar
     return np.stack(frames)[inverse.reshape(indices.shape)]
 
 
-def stream_windows(path: Path, sampling: Sampling, consume) -> VideoInfo:
-    """Decode sequentially and pass one sampled window at a time to consume."""
-    frames = deque(maxlen=sampling.frames)
-    indices = deque(maxlen=sampling.frames)
+def stream_samples(path: Path, sampling: Sampling, consume, *, uncropped=False) -> VideoInfo:
+    """Decode the sampling grid once and emit each sampled frame and its source index."""
     sample_count = 0
     decoded = 0
     with open_video(path) as (capture, reported):
@@ -117,21 +124,45 @@ def stream_windows(path: Path, sampling: Sampling, consume) -> VideoInfo:
             ok, frame = capture.retrieve()
             if not ok:
                 raise OSError(f"Cannot retrieve frame {index} in {path}")
-            frames.append(_crop_rgb(frame, sampling.crop_size))
-            indices.append(index)
+            if uncropped:
+                frame = cv2.cvtColor(_resize_short_side(frame, sampling.crop_size), cv2.COLOR_BGR2RGB)
+            else:
+                frame = _crop_rgb(frame, sampling.crop_size)
+            consume(index, frame)
             sample_count += 1
             next_sample = round(sample_count * step)
-            if sample_count % sampling.frames == 0:
-                consume(np.asarray(indices, dtype=np.int64), np.stack(frames))
 
-    if not indices:
+    if not sample_count:
         raise OSError(f"No readable frames in {path}")
     if decoded != reported.frames:
         print(f"{path.name}: decoded {decoded} frames; container reported {reported.frames}",
               flush=True)
+    return VideoInfo(reported.fps, decoded)
+
+
+def assemble_windows(sampling: Sampling, read_samples, consume) -> VideoInfo:
+    """Group sampled frames into clips with the same tail and padding as window_indices."""
+    frames = deque(maxlen=sampling.frames)
+    indices = deque(maxlen=sampling.frames)
+    sample_count = 0
+
+    def add(index, frame):
+        nonlocal sample_count
+        indices.append(index)
+        frames.append(frame)
+        sample_count += 1
+        if sample_count % sampling.frames == 0:
+            consume(np.asarray(indices, dtype=np.int64), np.stack(frames))
+
+    info = read_samples(add)
     if sample_count % sampling.frames:
         pad = sampling.frames - len(indices)
         tail_indices = [*indices, *([indices[-1]] * pad)]
         tail_frames = [*frames, *([frames[-1]] * pad)]
         consume(np.asarray(tail_indices, dtype=np.int64), np.stack(tail_frames))
-    return VideoInfo(reported.fps, decoded)
+    return info
+
+
+def stream_windows(path: Path, sampling: Sampling, consume) -> VideoInfo:
+    """Decode sequentially and pass one sampled window at a time to consume."""
+    return assemble_windows(sampling, lambda add: stream_samples(path, sampling, add), consume)

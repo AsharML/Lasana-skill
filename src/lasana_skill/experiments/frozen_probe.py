@@ -19,7 +19,10 @@ from lasana_skill.data.manifest import read_lasana
 from lasana_skill.evaluation import metrics
 
 
-def run(study: Study, names: list[str] | None = None, device: str | None = None):
+def run(
+    study: Study, names: list[str] | None = None, device: str | None = None, *,
+    use_frame_cache: bool = False,
+):
     from lasana_skill.models.teachers import load_teacher
 
     names = names or list(study.teachers)
@@ -44,6 +47,7 @@ def run(study: Study, names: list[str] | None = None, device: str | None = None)
         "split": "val", "teachers": {}, "skipped_teachers": {},
     }
     metadata_path = output / "run.json"
+    frames_root = study.cache.parent / "frames" if use_frame_cache else None
     for name in names:
         spec = study.teachers[name]
         try:
@@ -62,7 +66,7 @@ def run(study: Study, names: list[str] | None = None, device: str | None = None)
             continue
         provenance = encoder.provenance
         features = [
-            extract(record, spec.sampling, encoder, study.cache)
+            extract(record, spec.sampling, encoder, study.cache, frames_root=frames_root)
             for record in tqdm(records, desc=f"{name} embeddings")
         ]
         del encoder
