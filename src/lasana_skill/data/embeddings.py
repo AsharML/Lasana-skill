@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from lasana_skill.config import Sampling
-from lasana_skill.data.archives import file_sha256, save_archive
+from lasana_skill.data.archives import media_sha256, save_archive
 from lasana_skill.data.frame_cache import cache_video, stream_cached_windows
 from lasana_skill.data.manifest import Recording
 from lasana_skill.data.windows import stream_windows
@@ -65,12 +65,15 @@ def read_cached_features(
 
 def extract(
     record: Recording, sampling: Sampling, encoder, root: Path, *, frames_root: Path | None = None,
+    video_sha: str | None = None,
 ) -> Features:
-    video_sha = file_sha256(record.video_path)
+    video_sha = video_sha or media_sha256(record.video_path)
     meta = {
         "schema": 1, "recording_id": record.recording_id, "video_sha256": video_sha,
         "sampling": asdict(sampling), "encoder": encoder.provenance,
     }
+    if record.frame_fps is not None:
+        meta["frame_fps"] = record.frame_fps
     metadata = json.dumps(meta, sort_keys=True)
     digest = hashlib.sha256(metadata.encode()).hexdigest()
     path = root / digest[:2] / f"{digest}.npz"
@@ -87,9 +90,10 @@ def extract(
         embeddings.append(encoder(frames))
 
     if frames_root is None:
-        info = stream_windows(record.video_path, sampling, encode_window)
+        info = stream_windows(record.video_path, sampling, encode_window, frame_fps=record.frame_fps)
     else:
-        cached = cache_video(record.video_path, sampling, frames_root, video_sha)
+        cached = cache_video(record.video_path, sampling, frames_root, video_sha,
+                             frame_fps=record.frame_fps)
         info = stream_cached_windows(cached, sampling, encode_window)
     indices = np.stack(windows)
     vectors = np.stack(embeddings)

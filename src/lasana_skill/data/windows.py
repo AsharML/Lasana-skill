@@ -3,7 +3,9 @@
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
+import os
 from pathlib import Path
+import re
 
 import cv2
 import numpy as np
@@ -15,6 +17,36 @@ from lasana_skill.config import Sampling
 class VideoInfo:
     fps: float
     frames: int
+
+
+def numbered_pngs(directory: Path) -> tuple[Path, ...]:
+    """Read a case-named, one-based PNG sequence in time order."""
+    pattern = re.compile(rf"{re.escape(directory.name)}_(\d+)\.png", re.IGNORECASE)
+    files = []
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if not entry.name.lower().endswith(".png") or not entry.is_file():
+                continue
+            match = pattern.fullmatch(entry.name)
+            if match is None:
+                raise ValueError(f"Unexpected frame filename: {entry.path}")
+            files.append((int(match[1]), Path(entry.path)))
+    files.sort()
+    if not files or any(number != index for index, (number, _) in enumerate(files, 1)):
+        raise ValueError(f"Expected consecutive one-based PNG frames in {directory}")
+    return tuple(path for _, path in files)
+
+
+@dataclass(frozen=True)
+class FrameSequence:
+    paths: tuple[Path, ...]
+
+    def read(self, index: int) -> np.ndarray:
+        path = self.paths[index]
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if image is None:
+            raise OSError(f"Cannot decode frame: {path}")
+        return image
 
 
 def _step(video: VideoInfo, sampling: Sampling) -> float:
@@ -53,7 +85,13 @@ def aligned_student_indices(
 
 
 @contextmanager
-def open_video(path: Path):
+def open_video(path: Path, *, frame_fps: float | None = None):
+    if frame_fps is not None:
+        if not np.isfinite(frame_fps) or frame_fps <= 0:
+            raise ValueError(f"Invalid PNG frame rate for {path}")
+        paths = numbered_pngs(path)
+        yield FrameSequence(paths), VideoInfo(frame_fps, len(paths))
+        return
     capture = cv2.VideoCapture(str(path))
     try:
         if not capture.isOpened():
@@ -86,12 +124,17 @@ def _crop_rgb(frame: np.ndarray, side: int) -> np.ndarray:
     return cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
 
 
-def decode_clips(capture, path: Path, indices: np.ndarray, side: int) -> np.ndarray:
+def decode_clips(capture, path: Path, indices: np.ndarray, side: int, *, seek: bool = True) -> np.ndarray:
     unique, inverse = np.unique(indices, return_inverse=True)
+    if isinstance(capture, FrameSequence):
+        if (unique < 0).any() or (unique >= len(capture.paths)).any():
+            raise OSError(f"Frame index outside sequence: {path}")
+        frames = [_crop_rgb(capture.read(index), side) for index in unique]
+        return np.stack(frames)[inverse.reshape(indices.shape)]
     frames = []
     position = int(capture.get(cv2.CAP_PROP_POS_FRAMES))
     for index in unique:
-        if index < position or index - position > 30:
+        if seek and (index < position or index - position > 30):
             if not capture.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
                 raise OSError(f"Cannot seek to frame {index} in {path}")
             position = int(capture.get(cv2.CAP_PROP_POS_FRAMES))
@@ -109,12 +152,26 @@ def decode_clips(capture, path: Path, indices: np.ndarray, side: int) -> np.ndar
     return np.stack(frames)[inverse.reshape(indices.shape)]
 
 
-def stream_samples(path: Path, sampling: Sampling, consume, *, uncropped=False) -> VideoInfo:
+def stream_samples(
+    path: Path, sampling: Sampling, consume, *, uncropped=False, frame_fps: float | None = None,
+) -> VideoInfo:
     """Decode the sampling grid once and emit each sampled frame and its source index."""
     sample_count = 0
     decoded = 0
-    with open_video(path) as (capture, reported):
+    with open_video(path, frame_fps=frame_fps) as (capture, reported):
         step = _step(reported, sampling)
+        if isinstance(capture, FrameSequence):
+            for offset in np.arange(0, reported.frames, step):
+                index = round(float(offset))
+                if index >= reported.frames:
+                    break
+                image = capture.read(index)
+                if uncropped:
+                    frame = cv2.cvtColor(_resize_short_side(image, sampling.crop_size), cv2.COLOR_BGR2RGB)
+                else:
+                    frame = _crop_rgb(image, sampling.crop_size)
+                consume(index, frame)
+            return reported
         next_sample = 0
         while capture.grab():
             index = decoded
@@ -163,6 +220,10 @@ def assemble_windows(sampling: Sampling, read_samples, consume) -> VideoInfo:
     return info
 
 
-def stream_windows(path: Path, sampling: Sampling, consume) -> VideoInfo:
+def stream_windows(
+    path: Path, sampling: Sampling, consume, *, frame_fps: float | None = None,
+) -> VideoInfo:
     """Decode sequentially and pass one sampled window at a time to consume."""
-    return assemble_windows(sampling, lambda add: stream_samples(path, sampling, add), consume)
+    return assemble_windows(
+        sampling, lambda add: stream_samples(path, sampling, add, frame_fps=frame_fps), consume,
+    )

@@ -1,6 +1,6 @@
 """Resolve official LASANA annotations, splits and video paths."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +13,7 @@ class Recording:
     split: str
     video_path: Path
     score: float | None = None
+    frame_fps: float | None = field(default=None, kw_only=True)
 
 
 def _read(path: Path) -> pd.DataFrame:

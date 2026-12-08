@@ -50,6 +50,46 @@ def _check_external(study, external):
         raise ValueError("External videos include a copy of a held-out LASANA recording")
 
 
+def distill_epoch(
+    transfer, cached, spec, backbone, projection, optimizer, device, rng, epoch, *,
+    weights=None, sequential=False,
+):
+    backbone.train()
+    freeze_batch_norm(backbone)
+    losses = []
+    if weights is None:
+        order = rng.permutation(len(transfer))
+    else:
+        order = rng.choice(len(transfer), size=len(transfer), replace=True, p=weights)
+    for i in tqdm(order, desc=f"Distillation {epoch}"):
+        record, target = transfer[i], cached[i]
+        candidates = rng.permutation(len(target.indices))[:spec.max_windows_per_record]
+        candidates.sort()
+        optimizer.zero_grad(set_to_none=True)
+        with open_video(record.video_path, frame_fps=record.frame_fps) as (capture, info):
+            if not np.isclose(info.fps, target.source_fps):
+                raise ValueError(f"Teacher video metadata changed for {record.recording_id}")
+            if sequential:
+                indices = [aligned_student_indices(
+                    info, target.indices[j], spec.sampling, spec.clips_per_window,
+                ) for j in candidates]
+                stops = np.cumsum([len(batch) for batch in indices[:-1]])
+                pixels = decode_clips(capture, record.video_path, np.concatenate(indices),
+                                      spec.sampling.crop_size, seek=False)
+                clips = np.split(pixels, stops)
+            for position, j in enumerate(candidates):
+                if sequential:
+                    vector = backbone(torch.from_numpy(clips[position]).to(device)).mean(dim=0)
+                else:
+                    vector = _features(capture, info, record, target.indices[j], spec, backbone, device)
+                expected = torch.from_numpy(target.vectors[j]).to(device)
+                loss = 1 - F.cosine_similarity(projection(vector), expected, dim=0)
+                (loss / len(candidates)).backward()
+                losses.append(float(loss.detach()))
+        optimizer.step()
+    return float(np.mean(losses))
+
+
 def run(study: Study, spec: Student, external_manifest: Path | None = None, device=None):
     if min(spec.clips_per_window, spec.max_windows_per_record,
            spec.distill_epochs, spec.regression_epochs) < 1:
@@ -80,24 +120,8 @@ def run(study: Study, spec: Student, external_manifest: Path | None = None, devi
                                   lr=spec.learning_rate)
     history = []
     for epoch in range(1, spec.distill_epochs + 1):
-        backbone.train()
-        freeze_batch_norm(backbone)
-        losses = []
-        for i in tqdm(rng.permutation(len(transfer)), desc=f"Distillation {epoch}"):
-            record, target = transfer[i], cached[i]
-            candidates = rng.permutation(len(target.indices))[:spec.max_windows_per_record]
-            optimizer.zero_grad(set_to_none=True)
-            with open_video(record.video_path) as (capture, info):
-                if not np.isclose(info.fps, target.source_fps):
-                    raise ValueError(f"Teacher video metadata changed for {record.recording_id}")
-                for j in sorted(candidates):
-                    vector = _features(capture, info, record, target.indices[j], spec, backbone, device)
-                    expected = torch.from_numpy(target.vectors[j]).to(device)
-                    loss = 1 - F.cosine_similarity(projection(vector), expected, dim=0)
-                    (loss / len(candidates)).backward()
-                    losses.append(float(loss.detach()))
-            optimizer.step()
-        history.append({"stage": "distillation", "epoch": epoch, "cosine_loss": float(np.mean(losses))})
+        loss = distill_epoch(transfer, cached, spec, backbone, projection, optimizer, device, rng, epoch)
+        history.append({"stage": "distillation", "epoch": epoch, "cosine_loss": loss})
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output = study.outputs / study.task / f"student-{spec.teacher}-{run_id}"

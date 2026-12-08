@@ -13,12 +13,17 @@ from lasana_skill.data.manifest import read_lasana
 from lasana_skill.data.windows import VideoInfo, assemble_windows, center_crop, stream_samples
 
 
-def cache_video(source: Path, sampling: Sampling, root: Path, video_sha: str) -> Path:
-    metadata = json.dumps({
+def cache_video(
+    source: Path, sampling: Sampling, root: Path, video_sha: str, *, frame_fps: float | None = None,
+) -> Path:
+    info_fields = {
         "schema": 1, "video_sha256": video_sha,
         "fps": sampling.fps, "source_stride": sampling.source_stride,
         "short_side": sampling.crop_size,
-    }, sort_keys=True)
+    }
+    if frame_fps is not None:
+        info_fields["frame_fps"] = frame_fps
+    metadata = json.dumps(info_fields, sort_keys=True)
     key = hashlib.sha256(metadata.encode()).hexdigest()
     path = root / key[:2] / f"{key}.npz"
     if path.exists():
@@ -30,7 +35,7 @@ def cache_video(source: Path, sampling: Sampling, root: Path, video_sha: str) ->
         indices.append(index)
         frames.append(frame)
 
-    info = stream_samples(source, sampling, collect, uncropped=True)
+    info = stream_samples(source, sampling, collect, uncropped=True, frame_fps=frame_fps)
     save_archive(path, metadata=metadata, indices=np.asarray(indices, dtype=np.int64),
                  rgb=np.stack(frames), fps=info.fps, source_frames=info.frames)
     return path

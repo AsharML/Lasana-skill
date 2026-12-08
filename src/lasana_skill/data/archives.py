@@ -7,10 +7,21 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
+from lasana_skill.data.windows import numbered_pngs
+
 
 def file_sha256(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def media_sha256(path: Path) -> str:
+    if path.is_file():
+        return file_sha256(path)
+    digest = hashlib.sha256(b"ordered-png-frames-v1\0")
+    for frame in numbered_pngs(path):
+        digest.update(bytes.fromhex(file_sha256(frame)))
+    return digest.hexdigest()
 
 
 def save_archive(path: Path, **arrays) -> None:
