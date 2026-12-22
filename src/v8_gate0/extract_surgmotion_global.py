@@ -241,16 +241,35 @@ def _ensure_surgmotion_staged(upstream_dir: Path, ckpt_path: Path | None) -> Pat
         checkout.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "clone", "--depth", "1", source, str(checkout)], check=True)
     if ckpt_path is None:
-        if not os.environ.get("HF_TOKEN"):
+        token: str | None = None
+        for env_name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "hf_token"):
+            val = os.environ.get(env_name, "").strip().strip('"').strip("'")
+            if val:
+                token = val
+                print(f"HF token loaded from env {env_name} (len={len(token)})", flush=True)
+                break
+        if token is None:
             try:
                 from kaggle_secrets import UserSecretsClient  # type: ignore
 
-                secret = UserSecretsClient().get_secret("HF_TOKEN")
-                if secret:
-                    os.environ["HF_TOKEN"] = secret.strip()
-            except Exception:
-                pass
-        return Path(hf_hub_download(hub, filename, token=os.environ.get("HF_TOKEN")))
+                client = UserSecretsClient()
+                for secret_name in ("HF_TOKEN", "hf_token", "HUGGINGFACE_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+                    try:
+                        val = (client.get_secret(secret_name) or "").strip().strip('"').strip("'")
+                        if val:
+                            token = val
+                            print(f"HF token loaded from Kaggle Secret {secret_name} (len={len(token)})", flush=True)
+                            break
+                    except Exception as exc:
+                        print(f"Kaggle Secret '{secret_name}' unavailable: {type(exc).__name__}", flush=True)
+            except Exception as exc:
+                print(f"kaggle_secrets unavailable: {type(exc).__name__}", flush=True)
+        if token:
+            os.environ["HF_TOKEN"] = token
+            os.environ["HUGGING_FACE_HUB_TOKEN"] = token
+        else:
+            print("WARNING: No HF token found in env or Kaggle Secrets.", flush=True)
+        return Path(hf_hub_download(hub, filename, token=token))
     return ckpt_path
 
 
