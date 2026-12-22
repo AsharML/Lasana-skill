@@ -1,0 +1,15 @@
+# SurgMotion ViT-L -> X3D-M distillation on ganumatta/cholec80.
+# ganumatta/cholec80 extracts 1 FPS PNGs (1 frame per 25 source frames), so fps = 1.0.
+# Set fps = 4.0 only when using raw >=4 FPS Cholec80 MP4s.
+[student]
+teacher = "surgmotion"
+variant = "x3d_m"
+frames = 16
+fps = 1.0
+crop_size = 256
+clips_per_window = 4
+seed = 139
+distill_epochs = 10
+max_windows_per_record = 4
+regression_epochs = 20
+learning_rate = 0.0001
