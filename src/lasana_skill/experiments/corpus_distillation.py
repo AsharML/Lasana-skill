@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+import time
 
 import numpy as np
 import pandas as pd
@@ -52,9 +53,13 @@ def distill(
     study: Study, spec: Student, manifest: Path, *,
     teacher_frames: tuple[int, ...] = (16, 64), stage_epochs: tuple[int, ...] | None = None,
     use_frame_cache: bool = False, device: str | None = None,
-    resume_from: Path | None = None,
+    resume_from: Path | None = None, max_hours: float | None = None,
 ) -> Path:
     """Train one student, optionally continuing from an epoch checkpoint into a new run directory."""
+    if max_hours is not None and (not np.isfinite(max_hours) or max_hours <= 0):
+        raise ValueError("max_hours must be finite and positive")
+    start_time = time.monotonic()
+    deadline = start_time + max_hours * 3600.0 if max_hours is not None else None
     teacher = study.teachers[spec.teacher]
     if teacher.model != "surgmotion" or teacher_frames not in {(16,), (64,), (16, 64)}:
         raise ValueError("Use SurgMotion with teacher_frames=(16,), (64,), or (16, 64)")
@@ -110,26 +115,42 @@ def distill(
     completed_epochs = len(history)
     frames_root = study.cache.parent / "frames" if use_frame_cache else None
     cuda_devices = [device] if device.type == "cuda" else []
+    stopped_early = False
     for stage_index, (frames, epochs) in enumerate(zip(teacher_frames, stage_epochs)):
         start_epoch = max(1, completed_epochs - sum(stage_epochs[:stage_index]) + 1)
         if start_epoch > epochs:
             continue
         sampling = Sampling(frames=frames, fps=1.0, crop_size=224)
         # The cache and frozen model initialization must not change student RNG state.
+        cached = []
         with torch.random.fork_rng(devices=cuda_devices):
             encoder = load_teacher(replace(teacher, sampling=sampling), study.upstream, str(device))
             if stages and encoder.provenance != stages[-1]["teacher"]:
                 raise ValueError("The teacher checkpoint, revision, or precision changed between stages or sessions")
             if stage_index == len(stages):
                 stages.append({"sampling": asdict(sampling), "teacher": encoder.provenance, "epochs": epochs})
-            cached = [extract(record, sampling, encoder, study.cache,
-                              frames_root=frames_root,
-                              video_sha=hashes[record.recording_id])
-                      for record in tqdm(train, desc=f"Teacher targets ({frames} frames)")]
+            for record in tqdm(train, desc=f"Teacher targets ({frames} frames)"):
+                if deadline is not None and time.monotonic() >= deadline:
+                    print(
+                        f"Time budget ({max_hours:g} h) reached during teacher caching; "
+                        f"cached embeddings remain in {study.cache}",
+                        flush=True,
+                    )
+                    stopped_early = True
+                    break
+                cached.append(
+                    extract(
+                        record, sampling, encoder, study.cache,
+                        frames_root=frames_root,
+                        video_sha=hashes[record.recording_id],
+                    )
+                )
         del encoder
         gc.collect()
         if device.type == "cuda":
             torch.cuda.empty_cache()
+        if stopped_early:
+            break
         width = cached[0].vectors.shape[1]
         if projection is None:
             projection = nn.Linear(backbone.feature_dim, width).to(device)
@@ -146,6 +167,14 @@ def distill(
                 torch.cuda.set_rng_state(saved["cuda_rng"], device)
             saved = None
         for epoch in range(start_epoch, epochs + 1):
+            if deadline is not None and time.monotonic() >= deadline:
+                print(
+                    f"Time budget ({max_hours:g} h) reached before epoch {epoch}; "
+                    f"latest checkpoint is saved at {checkpoint_path}",
+                    flush=True,
+                )
+                stopped_early = True
+                break
             loss = distill_epoch(train, cached, spec, backbone, projection, optimizer, device,
                                  rng, epoch, weights=weights, sequential=True)
             history.append({"teacher_frames": frames, "epoch": epoch, "cosine_loss": loss})
@@ -163,11 +192,15 @@ def distill(
             }, checkpoint_path)
             pd.DataFrame(history).to_csv(output / "history.csv", index=False)
         del cached
+        if stopped_early:
+            break
     _save_weights(backbone.state_dict(), output / "distilled_backbone.pt")
     (output / "run.json").write_text(json.dumps({
         **run_settings,
         "stages": stages, "balance": "equal specialty, dataset, then recording probability",
         "recordings": pd.Series([r.dataset for r in train]).value_counts().to_dict(),
+        "stopped_early": stopped_early,
+        "elapsed_hours": round((time.monotonic() - start_time) / 3600.0, 4),
     }, indent=2), encoding="utf-8")
     return output
 
