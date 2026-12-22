@@ -113,27 +113,24 @@ def decode_video_windows(
         bounds: ``float32`` array of shape ``[T_i, 2]`` with ``[start_s, end_s]``.
         duration_s: Video duration in seconds.
     """
-    use_decord = False
     try:
         import decord  # type: ignore
 
         vr = decord.VideoReader(str(video_path), ctx=decord.cpu(0))
         total_frames = len(vr)
         fps = float(vr.get_avg_fps())
-        use_decord = total_frames > 0 and np.isfinite(fps) and fps > 0
-    except Exception:
-        use_decord = False
-
-    if use_decord:
-        duration_s = float(total_frames / fps)
-        bounds = compute_window_bounds(duration_s, window_s=window_s, stride_s=stride_s)
-        clips: list[np.ndarray] = []
-        for s_t, e_t in bounds:
-            idxs = sample_window_indices(total_frames, fps, float(s_t), float(e_t), num_frames)
-            batch = vr.get_batch(idxs.tolist()).asnumpy()  # [num_frames, H, W, 3] RGB
-            cropped = np.stack([_resize_and_center_crop(f, crop_size) for f in batch], axis=0)
-            clips.append(cropped.astype(np.uint8))
-        return clips, bounds, duration_s
+        if total_frames > 0 and np.isfinite(fps) and fps > 0:
+            duration_s = float(total_frames / fps)
+            bounds = compute_window_bounds(duration_s, window_s=window_s, stride_s=stride_s)
+            clips: list[np.ndarray] = []
+            for s_t, e_t in bounds:
+                idxs = sample_window_indices(total_frames, fps, float(s_t), float(e_t), num_frames)
+                batch = vr.get_batch(idxs.tolist()).asnumpy()  # [num_frames, H, W, 3] RGB
+                cropped = np.stack([_resize_and_center_crop(f, crop_size) for f in batch], axis=0)
+                clips.append(cropped.astype(np.uint8))
+            return clips, bounds, duration_s
+    except Exception as exc:
+        print(f"decord failed on {video_path.name} ({type(exc).__name__}); falling back to sequential cv2.", flush=True)
 
     cap = cv2.VideoCapture(str(video_path))
     try:
@@ -145,28 +142,34 @@ def decode_video_windows(
             raise ValueError(f"Invalid video metadata in {video_path}: fps={fps}, frames={total_frames}")
         duration_s = float(total_frames / fps)
         bounds = compute_window_bounds(duration_s, window_s=window_s, stride_s=stride_s)
+        window_idxs = [
+            sample_window_indices(total_frames, fps, float(s_t), float(e_t), num_frames)
+            for s_t, e_t in bounds
+        ]
+        needed = sorted({int(i) for arr in window_idxs for i in arr.tolist()})
+        needed_set = set(needed)
+        max_needed = needed[-1]
+
+        decoded: dict[int, np.ndarray] = {}
+        last_good: np.ndarray | None = None
+        cur_idx = 0
+        while cur_idx <= max_needed:
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            if cur_idx in needed_set:
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                rgb_crop = _resize_and_center_crop(rgb, crop_size).astype(np.uint8)
+                decoded[cur_idx] = rgb_crop
+                last_good = rgb_crop
+            cur_idx += 1
+
+        if last_good is None:
+            raise OSError(f"Failed to decode any requested frame from {video_path}")
+
         clips = []
-        for s_t, e_t in bounds:
-            idxs = sample_window_indices(total_frames, fps, float(s_t), float(e_t), num_frames)
-            cache_frames: dict[int, np.ndarray] = {}
-            last_good: np.ndarray | None = None
-            frames_out: list[np.ndarray] = []
-            for idx in idxs.tolist():
-                if idx in cache_frames:
-                    frames_out.append(cache_frames[idx])
-                    continue
-                cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
-                ok, bgr = cap.read()
-                if not ok:
-                    if last_good is None:
-                        raise OSError(f"Failed to decode frame {idx} from {video_path}")
-                    rgb_crop = last_good
-                else:
-                    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                    rgb_crop = _resize_and_center_crop(rgb, crop_size).astype(np.uint8)
-                    last_good = rgb_crop
-                cache_frames[idx] = rgb_crop
-                frames_out.append(rgb_crop)
+        for idxs in window_idxs:
+            frames_out = [decoded.get(int(idx), last_good) for idx in idxs.tolist()]
             clips.append(np.stack(frames_out, axis=0))
         return clips, bounds, duration_s
     finally:
