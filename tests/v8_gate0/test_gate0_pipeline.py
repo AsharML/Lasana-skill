@@ -240,19 +240,21 @@ class TestGate0Pipeline(unittest.TestCase):
             pkg = root / "archive" / "Package 01"
             pkg.mkdir(parents=True)
             headers = [
-                "video_id", "student_id", "session", "rater", "suture_count",
-                "respect_tissue", "time_motion", "instrument_handling", "suture_handling",
-                "flow", "knowledge", "overall", "final_product",
+                "STUDENT", "GROUP", "TIME", "SUTURES", "INVESTIGATOR", "VIDEO",
+                "OSATS_RESPECT", "OSATS_MOTION", "OSATS_INSTRUMENT", "OSATS_SUTURE",
+                "OSATS_FLOW", "OSATS_KNOWLEDGE", "OSATS_PERFORMANCE", "OSATS_FINAL_QUALITY",
+                "GLOBA_RATING_SCORE",
             ]
             rows = []
             for s in range(1, 5):
                 for sess, boost in (("pre", 0), ("post", 1)):
                     vid = f"S{s:02d}_{sess}"
                     (pkg / f"{vid}.mp4").write_bytes(b"mock")
-                    for rater, offset in (("RaterA", -0.5), ("RaterB", 0.5), ("RaterC", 0.0)):
+                    for rater, offset in (("A", -0.5), ("B", 0.5), ("C", 0.0)):
                         base = 2.0 + 0.5 * s + boost + offset
                         scores = [max(1.0, min(5.0, base))] * 8
-                        rows.append([vid, f"S{s:02d}", sess, rater, 2 * s + boost, *scores])
+                        grs_val = sum(scores)
+                        rows.append([f"S{s:02d}", 1, sess, 2 * s + boost, rater, vid, *scores, grs_val])
             xlsx = root / "OSATS.xlsx"
             _write_mock_xlsx(xlsx, headers, rows)
             out_json = root / "phase0_aixsuture_audit.json"
@@ -261,13 +263,19 @@ class TestGate0Pipeline(unittest.TestCase):
             report = run_audit(xlsx, root / "archive", out_json, out_manifest=out_csv)
             self.assertTrue(out_json.is_file())
             self.assertTrue(out_csv.is_file())
+            self.assertEqual(len(report["criterion_columns"]), 8)
+            self.assertNotIn("SUTURES", report["criterion_columns"])
+            self.assertNotIn("GLOBA_RATING_SCORE", report["criterion_columns"])
             self.assertEqual(report["check_1_student_pairing"]["total_videos_in_excel"], 8)
             self.assertEqual(report["check_1_student_pairing"]["unique_student_ids"], 4)
             self.assertEqual(report["check_1_student_pairing"]["students_with_2_videos_paired"], 4)
             self.assertEqual(report["check_1_student_pairing"]["videos_matched_in_archive"], 8)
             self.assertTrue(report["check_2_rater_completeness_and_icc"]["all_videos_have_3_raters"])
+            self.assertEqual(report["check_2_rater_completeness_and_icc"]["raters_found"], ["A", "B", "C"])
+            self.assertIsNotNone(report["check_2_rater_completeness_and_icc"]["icc_and_ceilings"]["grs"]["icc3k_consistency"])
             self.assertLess(report["check_2_rater_completeness_and_icc"]["first_minus_second_rater_grs_offset"], 0.0)
             self.assertTrue(report["check_3_suture_count"]["suture_count_column_present"])
+            self.assertEqual(report["check_3_suture_count"]["suture_count_column_name"], "SUTURES")
             self.assertIsNotNone(report["check_3_suture_count"]["spearman_rho_with_grs"])
             self.assertEqual(report["check_4_archive_type"]["release_type"], "zenodo_v1_raw_videos_only")
 

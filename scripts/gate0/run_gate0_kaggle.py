@@ -41,7 +41,8 @@ def _write_lasana_manifest(lasana_root: Path, task: str, camera: str, out_csv: P
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Thin Gate 0 Kaggle runner (Phase 0 + Pass-1 + Compact MIL).")
     parser.add_argument("--dataset", choices=("aixsuture", "lasana"), required=True)
-    parser.add_argument("--stage", choices=("audit", "extract", "train", "all"), default="all")
+    parser.add_argument("--stage", choices=("audit", "extract", "train", "audit_train", "all"), default="all")
+    parser.add_argument("--features-tar", type=Path, default=None, help="Optional existing *_surgmotion_global.tar path.")
     parser.add_argument("--excel-path", type=Path, default=None, help="AIxSuture OSATS.xlsx path.")
     parser.add_argument("--archive-dir", type=Path, default=None, help="AIxSuture mounted video directory.")
     parser.add_argument("--lasana-root", type=Path, default=None, help="LASANA dataset root directory.")
@@ -75,10 +76,10 @@ def main(argv: list[str] | None = None) -> None:
 
     audit_json = work_dir / f"phase0_{args.dataset}_audit.json"
     manifest_csv = args.manifest_csv or (work_dir / f"{args.dataset}_manifest.csv")
-    out_tar = work_dir / f"{args.dataset}_surgmotion_global.tar"
+    out_tar = args.features_tar or (work_dir / f"{args.dataset}_surgmotion_global.tar")
     results_json = work_dir / f"gate0_{args.dataset}_results.json"
 
-    if args.stage in ("audit", "all"):
+    if args.stage in ("audit", "audit_train", "all"):
         if args.dataset == "aixsuture":
             if args.excel_path is None:
                 raise ValueError("--excel-path is required for AIxSuture audit stage")
@@ -109,7 +110,7 @@ def main(argv: list[str] | None = None) -> None:
                 seed=args.seed,
             )
 
-    if args.stage in ("train", "all"):
+    if args.stage in ("train", "audit_train", "all"):
         if args.dry_run:
             bags, target_cols = make_synthetic_dryrun_bags(seed=args.seed)
         else:

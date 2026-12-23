@@ -45,9 +45,11 @@ _OSATS_HINTS = (
     "product",
 )
 _NON_CRITERION_RE = re.compile(
-    r"(video|clip|file|student|participant|subject|user|id|rater|annotator|evaluator|"
+    r"(video|clip|file|student|participant|subject|user|id|rater|annotator|evaluator|investigator|"
     r"pre|post|session|timepoint|phase|split|set|package|folder|path|duration|length|"
-    r"fps|suture_?count|stitch_?count|throughput|comment|note|date|timestamp|grs|total|sum)",
+    r"^group$|^time$|^sutures?$|"
+    r"fps|suture_?count|stitch_?count|throughput|comment|note|date|timestamp|grs|total|sum|"
+    r"globa_?rating_?score)",
     re.IGNORECASE,
 )
 
@@ -181,7 +183,7 @@ def _derive_student_id(video_id: str, session_hint: str | None = None) -> str:
 def _detect_suture_count_col(df: pd.DataFrame) -> str | None:
     return _find_col(
         list(df.columns),
-        (r"suture[_\s-]*count", r"stitch[_\s-]*count", r"num[_\s-]*sutures", r"throughput", r"n[_\s-]*sutures"),
+        (r"^sutures?$", r"suture[_\s-]*count", r"stitch[_\s-]*count", r"num[_\s-]*sutures", r"throughput", r"n[_\s-]*sutures"),
     )
 
 
@@ -278,10 +280,10 @@ def _extract_long_ratings(sheets: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame
     if video_col is None:
         raise ValueError(f"Could not locate video ID column in AIxSuture sheet. Columns: {cols}")
     student_col = _find_col(cols, (r"student", r"participant", r"subject", r"user", r"trainee"))
-    session_col = _find_col(cols, (r"session", r"timepoint", r"pre[_\s/]*post", r"stage"))
-    rater_col = "__rater__" if "__rater__" in cols else _find_col(cols, (r"^rater", r"annotator", r"evaluator", r"grader"))
+    session_col = _find_col(cols, (r"session", r"timepoint", r"pre[_\s/]*post", r"stage", r"^time$"))
+    rater_col = "__rater__" if "__rater__" in cols else _find_col(cols, (r"^rater", r"annotator", r"evaluator", r"grader", r"investigator"))
     suture_col = _detect_suture_count_col(raw)
-    grs_col = _find_col(cols, (r"^grs", r"total[_\s_-]*score", r"sum[_\s_-]*grs", r"global[_\s_-]*rating", r"summed"))
+    grs_col = _find_col(cols, (r"^grs", r"total[_\s_-]*score", r"sum[_\s_-]*grs", r"global[_\s_-]*rating", r"globa[_\s_-]*rating[_\s_-]*score", r"summed"))
 
     # Wide rater format fallback: columns like RaterA_Respect, RaterB_Respect, RaterC_Respect
     wide_pat = re.compile(r"^(rater[_\s-]*[abc123])[_\s\-:]+(.+)$", re.IGNORECASE)

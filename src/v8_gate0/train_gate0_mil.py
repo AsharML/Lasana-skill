@@ -174,6 +174,13 @@ def _inside_fold_feature_stats(train_bags: list[BagSample]) -> tuple[np.ndarray,
     return mean, std
 
 
+def _inside_fold_target_stats(train_bags: list[BagSample]) -> tuple[np.ndarray, np.ndarray]:
+    y = np.stack([b.targets for b in train_bags], axis=0).astype(np.float64)
+    mean = y.mean(axis=0).astype(np.float32)
+    std = np.maximum(y.std(axis=0), 1e-6).astype(np.float32)
+    return mean, std
+
+
 def _fit_and_predict_mil(
     train_bags: list[BagSample],
     eval_bags: list[BagSample],
@@ -190,6 +197,10 @@ def _fit_and_predict_mil(
 ) -> tuple[np.ndarray, np.ndarray, int]:
     seed_everything(seed)
     mean, std = _inside_fold_feature_stats(train_bags)
+    y_mean_np, y_std_np = _inside_fold_target_stats(train_bags)
+    y_mean_t = torch.from_numpy(y_mean_np).to(device)
+    y_std_t = torch.from_numpy(y_std_np).to(device)
+
     in_dim = train_bags[0].features.shape[1]
     num_rubrics = train_bags[0].targets.shape[0]
     model = CompactSoftmaxMIL(in_dim=in_dim, proj_dim=proj_dim, num_rubrics=num_rubrics, dropout=dropout).to(device)
@@ -204,11 +215,12 @@ def _fit_and_predict_mil(
         for start in range(0, len(order), batch_size):
             batch = [train_bags[i] for i in order[start : start + batch_size]]
             bx, bm, by = _collate_bags(batch, mean, std, device)
+            by_norm = (by - y_mean_t) / y_std_t
             optimizer.zero_grad(set_to_none=True)
             preds, _ = model(bx, bm)
-            loss = F.smooth_l1_loss(preds, by, beta=0.5)
+            loss = F.smooth_l1_loss(preds, by_norm, beta=0.5)
             if lambda_rank > 0.0:
-                loss = loss + lambda_rank * _pairwise_rank_loss(preds, by)
+                loss = loss + lambda_rank * _pairwise_rank_loss(preds, by_norm)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
@@ -217,7 +229,8 @@ def _fit_and_predict_mil(
     model.eval()
     with torch.inference_mode():
         ex, em, _ = _collate_bags(eval_bags, mean, std, device)
-        preds_t, attn_t = model(ex, em)
+        preds_norm, attn_t = model(ex, em)
+        preds_t = preds_norm * y_std_t + y_mean_t
         # Verify length-invariant softmax normalization invariant on every eval bag
         sums = attn_t.sum(dim=-1)
         if not torch.allclose(sums, torch.ones_like(sums), atol=1e-5):
@@ -315,7 +328,7 @@ def _build_real_bags(
         target_cols = ["score"] if "score" in df.columns else ["grs"]
         part_col = "participant_id" if "participant_id" in df.columns else id_col
     else:
-        meta_skip = {id_col, "student_id", "participant_id", "session", "n_raters", "video_path", "split", "suture_count", "duration_s"}
+        meta_skip = {id_col, "student_id", "participant_id", "session", "group", "time", "n_raters", "video_path", "split", "suture_count", "duration_s"}
         target_cols = [c for c in df.columns if c not in meta_skip and pd.to_numeric(df[c], errors="coerce").notna().all()]
         part_col = "student_id" if "student_id" in df.columns else id_col
 
@@ -395,7 +408,7 @@ def evaluate_gate0(
     weight_decay: float = 1e-2,
     dropout: float = 0.3,
     seeds: tuple[int, ...] = (42, 139, 2026),
-    candidate_epochs: tuple[int, ...] = (10, 20, 30, 40),
+    candidate_epochs: tuple[int, ...] = (20, 40, 80, 120),
     bootstrap_resamples: int = 1000,
     audit_json: Path | None = None,
     dry_run: bool = False,
@@ -566,7 +579,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--weight-decay", type=float, default=1e-2)
     parser.add_argument("--dropout", type=float, default=0.3)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 139, 2026])
-    parser.add_argument("--candidate-epochs", type=int, nargs="+", default=[10, 20, 30, 40])
+    parser.add_argument("--candidate-epochs", type=int, nargs="+", default=[20, 40, 80, 120])
     parser.add_argument("--bootstrap-resamples", type=int, default=1000)
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
