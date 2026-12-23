@@ -17,10 +17,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from contextlib import contextmanager
+import functools
 import importlib.util
 import math
 import os
 from pathlib import Path
+import sys
 import time
 from typing import Any
 
@@ -38,15 +41,27 @@ from src.v8_gate1a import (
     WINDOW_S,
     seed_everything,
 )
+from src.v8_gate1a.prompters import (
+    GroundingDINOToolPrompter,
+    build_video_init_prompts,
+    refine_box_with_metal_and_blue_points,
+)
 
 SAM2_VANILLA_HF_REPO = "facebook/sam2.1-hiera-small"
 SAM2_VANILLA_FILENAME = "sam2.1_hiera_small.pt"
 SAM2_VANILLA_CONFIG = "configs/sam2.1/sam2.1_hiera_s.yaml"
+SAM2_TINY_HF_REPO = "facebook/sam2.1-hiera-tiny"
+SAM2_TINY_FILENAME = "sam2.1_hiera_tiny.pt"
+SAM2_TINY_CONFIG = "configs/sam2.1/sam2.1_hiera_t.yaml"
 SURGSAM2_CONFIG = "configs/sam2/sam2_hiera_s.yaml"
 SURGSAM2_FILENAME = "sam2_hiera_s_endo18.pth"
 SURGSAM2_ALT_FILENAMES: tuple[str, ...] = ("sam2_hiera_s_endo18.pth", "sam2.1_hiera_s_endo18.pth")
 SURGSAM2_GDRIVE_URL = "https://drive.google.com/uc?id=102AsbwpntPfUV96ANO2AWe7L6feskYnM"
 SAM2_DEFAULT_CHUNK_FRAMES = 150
+MASK_GEOM_SIDE = 256
+MAX_VALID_MASK_AREA = 0.20
+CHUNK_CARRY_MIN_AREA = 0.0005
+CHUNK_CARRY_MAX_AREA = 0.18
 QC_OVERLAY_COUNT = 4
 ENTITY_COLORS_BGR: tuple[tuple[int, int, int], ...] = (
     (60, 220, 60),
@@ -191,42 +206,79 @@ def dilate_14x14_masks(masks: np.ndarray, r_dil: int) -> tuple[np.ndarray, np.nd
 # ---------------------------------------------------------------------------
 
 
+def _lowres_geom_hw(orig_h: int, orig_w: int, max_side: int = MASK_GEOM_SIDE) -> tuple[int, int]:
+    """Compute aspect-ratio-preserving low-res mask size (e.g. 144x256 for 1080p, 192x256 for 480p)."""
+    if orig_h <= max_side and orig_w <= max_side:
+        return max(1, orig_h), max(1, orig_w)
+    scale = float(max_side) / float(max(orig_h, orig_w, 1))
+    gh = max(16, int(round(orig_h * scale)))
+    gw = max(16, int(round(orig_w * scale)))
+    return gh, gw
+
+
 def extract_mask_geometry(
     mask_hw: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, float, float, bool]:
-    """Compute normalized centroid, box, area ratio, PCA angle (rad), and occlusion flag."""
+    *,
+    max_valid_area: float = MAX_VALID_MASK_AREA,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, bool, bool]:
+    """Compute normalized centroid, PCA distal tip, box, area, PCA angle, occluded & flooded flags.
+
+    Masks exceeding ``max_valid_area`` (>20% of the frame) are rejected as background/drape
+    floods (``occluded=True, flooded=True`` and ``NaN`` geometry).
+    """
     ys, xs = np.nonzero(mask_hw)
     h, w = mask_hw.shape[:2]
     nan2 = np.array([np.nan, np.nan], dtype=np.float32)
     nan4 = np.array([np.nan, np.nan, np.nan, np.nan], dtype=np.float32)
     if ys.size == 0 or h < 1 or w < 1:
-        return nan2, nan4, 0.0, float("nan"), True
+        return nan2, nan2.copy(), nan4, 0.0, float("nan"), True, False
 
-    cx = float(xs.mean()) / float(max(w - 1, 1)) if w > 1 else 0.5
-    cy = float(ys.mean()) / float(max(h - 1, 1)) if h > 1 else 0.5
-    x1 = float(xs.min()) / float(max(w - 1, 1)) if w > 1 else 0.0
-    y1 = float(ys.min()) / float(max(h - 1, 1)) if h > 1 else 0.0
-    x2 = float(xs.max()) / float(max(w - 1, 1)) if w > 1 else 1.0
-    y2 = float(ys.max()) / float(max(h - 1, 1)) if h > 1 else 1.0
     area_ratio = float(ys.size) / float(h * w)
+    if area_ratio > float(max_valid_area):
+        return nan2, nan2.copy(), nan4, area_ratio, float("nan"), True, True
+
+    denom_w = float(max(w - 1, 1))
+    denom_h = float(max(h - 1, 1))
+    cx = float(xs.mean()) / denom_w if w > 1 else 0.5
+    cy = float(ys.mean()) / denom_h if h > 1 else 0.5
+    x1 = float(xs.min()) / denom_w if w > 1 else 0.0
+    y1 = float(ys.min()) / denom_h if h > 1 else 0.0
+    x2 = float(xs.max()) / denom_w if w > 1 else 1.0
+    y2 = float(ys.max()) / denom_h if h > 1 else 1.0
+    centroid = np.array([cx, cy], dtype=np.float32)
+    tip = centroid.copy()
 
     angle_rad = 0.0
-    if ys.size >= 3:
-        pts = np.stack([xs.astype(np.float64), ys.astype(np.float64)], axis=1)
-        pts -= pts.mean(axis=0, keepdims=True)
-        cov = (pts.T @ pts) / float(max(pts.shape[0] - 1, 1))
+    n_pts = int(ys.size)
+    if n_pts >= 3:
+        pts_px = np.stack([xs.astype(np.float64), ys.astype(np.float64)], axis=1)
+        mean_px = pts_px.mean(axis=0, keepdims=True)
+        centered = pts_px - mean_px
+        cov = (centered.T @ centered) / float(max(n_pts - 1, 1))
         eigvals, eigvecs = np.linalg.eigh(cov)
         principal = eigvecs[:, int(np.argmax(eigvals))]
         angle_rad = float(math.atan2(principal[1], principal[0]))
-        # Canonicalize into [-pi/2, pi/2] since PCA axis is undirected.
         if angle_rad > math.pi / 2.0:
             angle_rad -= math.pi
         elif angle_rad < -math.pi / 2.0:
             angle_rad += math.pi
 
-    centroid = np.array([cx, cy], dtype=np.float32)
+        # Distal tip: outlier-trimmed fixed-cap pixels at each shaft extremity, picking the
+        # inward-pointing extremity closest to workspace center (0.5, 0.5). Invariant to
+        # partial hand/glove occlusion along the proximal tool shaft.
+        proj = centered @ principal
+        order = np.argsort(proj)
+        trim = min(3, n_pts // 200) if n_pts >= 60 else 0
+        k_tip = min(12, max(1, n_pts - 2 * trim))
+        lo_px = pts_px[order[trim : trim + k_tip]].mean(axis=0)
+        hi_px = pts_px[order[n_pts - trim - k_tip : n_pts - trim]].mean(axis=0)
+        lo_norm = np.array([lo_px[0] / denom_w if w > 1 else 0.5, lo_px[1] / denom_h if h > 1 else 0.5], dtype=np.float32)
+        hi_norm = np.array([hi_px[0] / denom_w if w > 1 else 0.5, hi_px[1] / denom_h if h > 1 else 0.5], dtype=np.float32)
+        ws_center = np.array([0.5, 0.5], dtype=np.float32)
+        tip = lo_norm if float(np.linalg.norm(lo_norm - ws_center)) <= float(np.linalg.norm(hi_norm - ws_center)) else hi_norm
+
     box = np.array([x1, y1, x2, y2], dtype=np.float32)
-    return centroid, box, area_ratio, angle_rad, False
+    return centroid, tip, box, area_ratio, angle_rad, False, False
 
 
 def render_qc_overlay_jpeg(
@@ -234,10 +286,14 @@ def render_qc_overlay_jpeg(
     masks_ehw: np.ndarray,
     *,
     label: str = "",
+    tip_points_e2: np.ndarray | None = None,
+    prompt_boxes_norm: list[list[float]] | None = None,
+    prompt_points_norm: list[list[list[float]]] | None = None,
+    prompt_point_labels: list[list[int]] | None = None,
     max_width: int = 480,
     jpeg_quality: int = 75,
 ) -> bytes:
-    """Render a compact mask overlay strictly in memory and return JPEG bytes (zero disk I/O)."""
+    """Render a compact mask + tip + prompt overlay strictly in memory and return JPEG bytes."""
     h, w = frame_rgb.shape[:2]
     scale = min(1.0, float(max_width) / float(max(w, 1)))
     if scale < 1.0:
@@ -260,6 +316,28 @@ def render_qc_overlay_jpeg(
         bgr[sel] = 0.58 * bgr[sel] + 0.42 * color
 
     img = np.clip(bgr, 0, 255).astype(np.uint8)
+    if prompt_boxes_norm:
+        for e_idx, b_norm in enumerate(prompt_boxes_norm):
+            col = ENTITY_COLORS_BGR[e_idx % len(ENTITY_COLORS_BGR)]
+            p1 = (int(round(b_norm[0] * (out_w - 1))), int(round(b_norm[1] * (out_h - 1))))
+            p2 = (int(round(b_norm[2] * (out_w - 1))), int(round(b_norm[3] * (out_h - 1))))
+            cv2.rectangle(img, p1, p2, col, 1, cv2.LINE_AA)
+    if prompt_points_norm and prompt_point_labels:
+        for pts_e, lbls_e in zip(prompt_points_norm, prompt_point_labels):
+            for pt, lbl in zip(pts_e, lbls_e):
+                px = int(round(pt[0] * (out_w - 1)))
+                py = int(round(pt[1] * (out_h - 1)))
+                pt_col = (40, 245, 40) if int(lbl) == 1 else (40, 40, 245)
+                cv2.circle(img, (px, py), 4, (255, 255, 255), -1, cv2.LINE_AA)
+                cv2.circle(img, (px, py), 3, pt_col, -1, cv2.LINE_AA)
+    if tip_points_e2 is not None:
+        tips = np.asarray(tip_points_e2, dtype=np.float32)
+        for e_idx in range(tips.shape[0]):
+            if np.all(np.isfinite(tips[e_idx])):
+                tx = int(round(float(tips[e_idx, 0]) * (out_w - 1)))
+                ty = int(round(float(tips[e_idx, 1]) * (out_h - 1)))
+                cv2.drawMarker(img, (tx, ty), (255, 255, 0), cv2.MARKER_CROSS, 9, 2, cv2.LINE_AA)
+
     if label:
         cv2.putText(img, label, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2, cv2.LINE_AA)
         cv2.putText(img, label, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (20, 20, 20), 1, cv2.LINE_AA)
@@ -582,19 +660,21 @@ def prestage_tracker_weights(
 
     weights_dir = Path(weights_dir)
     weights_dir.mkdir(parents=True, exist_ok=True)
-    if name == "sam2_vanilla":
-        local_hit = weights_dir / SAM2_VANILLA_FILENAME
+    if name in ("sam2_vanilla", "sam2_tiny_512"):
+        repo_id = SAM2_TINY_HF_REPO if name == "sam2_tiny_512" else SAM2_VANILLA_HF_REPO
+        fname = SAM2_TINY_FILENAME if name == "sam2_tiny_512" else SAM2_VANILLA_FILENAME
+        local_hit = weights_dir / fname
         if local_hit.is_file():
             return local_hit
-        mounted = _search_mounted_checkpoint(SAM2_VANILLA_FILENAME)
+        mounted = _search_mounted_checkpoint(fname)
         if mounted is not None:
             return mounted
         from huggingface_hub import hf_hub_download
 
         return Path(
             hf_hub_download(
-                repo_id=SAM2_VANILLA_HF_REPO,
-                filename=SAM2_VANILLA_FILENAME,
+                repo_id=repo_id,
+                filename=fname,
                 local_dir=str(weights_dir),
             )
         )
@@ -643,6 +723,7 @@ class BaseToolTracker(ABC):
         fps: float = TARGET_FPS,
         init_prompts: dict[str, Any] | None = None,
         max_frames: int | None = None,
+        domain: str = "auto",
     ) -> dict[str, Any]:
         """Track surgical tools in ``video_path`` and return compact reusable primitives."""
 
@@ -654,11 +735,13 @@ class BaseToolTracker(ABC):
         duration_s: float,
         masks_14x14: np.ndarray,
         centroids: np.ndarray,
+        tip_points: np.ndarray,
         boxes: np.ndarray,
         areas: np.ndarray,
         angles: np.ndarray,
         confidences: np.ndarray,
         occlusion_flags: np.ndarray,
+        flood_flags: np.ndarray,
         elapsed_s: float,
         decoder: str,
         init_prompts: dict[str, Any],
@@ -666,15 +749,22 @@ class BaseToolTracker(ABC):
     ) -> dict[str, Any]:
         n_frames = int(timestamps_s.shape[0])
         masks_u8 = (np.asarray(masks_14x14) > 0).astype(np.uint8)
+        ts_arr = np.asarray(timestamps_s, dtype=np.float32)
+        # Clamp tubelet horizon to decoded range when --max-frames truncates a clip so
+        # empty_global_fallback_rate reflects actual tracking coverage, not un-decoded tails.
+        tubelet_dur = float(duration_s)
+        if ts_arr.size > 0 and float(ts_arr[-1]) + 2.0 < float(duration_s):
+            tubelet_dur = max(float(ts_arr[-1]) + 1.0 / TARGET_FPS, 1.0 / TARGET_FPS)
         tubelets_u8, window_bounds = build_window_tubelet_masks(
             masks_u8,
-            timestamps_s,
-            duration_s=duration_s,
+            ts_arr,
+            duration_s=tubelet_dur,
             window_s=WINDOW_S,
             stride_s=STRIDE_S,
             tubelet_t=TUBELET_T,
         )
         fps_measured = float(n_frames / max(elapsed_s, 1e-6))
+        flood_arr = np.asarray(flood_flags, dtype=bool)
         return {
             "tracker": self.name,
             "device": self.device,
@@ -693,11 +783,14 @@ class BaseToolTracker(ABC):
             "window_masks_8x14x14_shape": np.array(tubelets_u8.shape, dtype=np.int32),
             "window_bounds": window_bounds.astype(np.float32),
             "centroids": np.asarray(centroids, dtype=np.float32),
+            "tip_points": np.asarray(tip_points, dtype=np.float32),
             "boxes": np.asarray(boxes, dtype=np.float32),
             "areas": np.asarray(areas, dtype=np.float32),
             "angles": np.asarray(angles, dtype=np.float32),
             "confidences": np.asarray(confidences, dtype=np.float32),
             "occlusion_flags": np.asarray(occlusion_flags, dtype=bool),
+            "flood_flags": flood_arr,
+            "flood_rejected_rate": round(float(flood_arr.mean()) if flood_arr.size else 0.0, 5),
             "init_prompts_source": str(init_prompts.get("source", "auto")),
             "qc_overlays_jpeg": qc_overlays_jpeg,
         }
@@ -708,9 +801,16 @@ class MockToolTracker(BaseToolTracker):
 
     name = "mock"
 
-    def __init__(self, device: str = "cpu", seed: int = 42, variant_tag: str = "mock") -> None:
+    def __init__(
+        self,
+        device: str = "cpu",
+        seed: int = 42,
+        variant_tag: str = "mock",
+        prompter_mode: str = "auto_salience",
+    ) -> None:
         super().__init__(device=device, seed=seed)
         self.name = variant_tag
+        self.prompter_mode = prompter_mode
 
     def track_video(
         self,
@@ -718,6 +818,7 @@ class MockToolTracker(BaseToolTracker):
         fps: float = TARGET_FPS,
         init_prompts: dict[str, Any] | None = None,
         max_frames: int | None = None,
+        domain: str = "auto",
     ) -> dict[str, Any]:
         seed_everything(self.seed)
         t0 = time.monotonic()
@@ -726,11 +827,13 @@ class MockToolTracker(BaseToolTracker):
         all_ts: list[np.ndarray] = []
         masks_14_list: list[np.ndarray] = []
         centroids_list: list[np.ndarray] = []
+        tips_list: list[np.ndarray] = []
         boxes_list: list[np.ndarray] = []
         areas_list: list[np.ndarray] = []
         angles_list: list[np.ndarray] = []
         confs_list: list[np.ndarray] = []
         occs_list: list[np.ndarray] = []
+        floods_list: list[np.ndarray] = []
         qc_overlays: list[tuple[int, bytes]] = []
 
         resolved_prompts: dict[str, Any] | None = None
@@ -746,7 +849,13 @@ class MockToolTracker(BaseToolTracker):
             n_total = int(meta["n_target_frames"])
             overlay_targets = set(np.linspace(0, max(n_total - 1, 0), min(QC_OVERLAY_COUNT, max(n_total, 1)), dtype=int).tolist())
             if resolved_prompts is None:
-                resolved_prompts = generate_shared_frame0_prompts(c_frames[0], init_prompts)
+                resolved_prompts = build_video_init_prompts(
+                    c_frames,
+                    c_ts,
+                    prompter_mode="auto_salience",
+                    domain=domain,
+                    user_prompts=init_prompts,
+                )
 
             all_ts.append(c_ts)
             h, w = c_frames.shape[1], c_frames.shape[2]
@@ -757,11 +866,13 @@ class MockToolTracker(BaseToolTracker):
                 frame_masks_14 = np.zeros((num_entities, GRID_SIZE, GRID_SIZE), dtype=np.uint8)
                 frame_masks_hw = np.zeros((num_entities, h, w), dtype=np.uint8)
                 frame_c = np.full((num_entities, 2), np.nan, dtype=np.float32)
+                frame_tip = np.full((num_entities, 2), np.nan, dtype=np.float32)
                 frame_b = np.full((num_entities, 4), np.nan, dtype=np.float32)
                 frame_a = np.zeros((num_entities,), dtype=np.float32)
                 frame_ang = np.full((num_entities,), np.nan, dtype=np.float32)
                 frame_conf = np.zeros((num_entities,), dtype=np.float32)
                 frame_occ = np.ones((num_entities,), dtype=bool)
+                frame_flood = np.zeros((num_entities,), dtype=bool)
 
                 # Deterministic active + stationary phases for realistic SNR tests.
                 phase = (global_idx % 60) / 60.0
@@ -781,30 +892,42 @@ class MockToolTracker(BaseToolTracker):
                     rx = max(3, int(round(0.06 * w)))
                     ry = max(3, int(round(0.04 * h)))
                     cv2.ellipse(frame_masks_hw[e_idx], (px, py), (rx, ry), 25.0 * (e_idx + 1), 0, 360, 1, -1)
-                    frame_masks_14[e_idx] = downsample_mask_to_14x14(frame_masks_hw[e_idx])
-                    cent, box, area, ang, occ = extract_mask_geometry(frame_masks_hw[e_idx])
+                    cent, tip, box, area, ang, occ, flooded = extract_mask_geometry(frame_masks_hw[e_idx])
+                    if not flooded:
+                        frame_masks_14[e_idx] = downsample_mask_to_14x14(frame_masks_hw[e_idx])
+                    else:
+                        frame_masks_hw[e_idx] = 0
                     frame_c[e_idx] = cent
+                    frame_tip[e_idx] = tip
                     frame_b[e_idx] = box
                     frame_a[e_idx] = area
                     frame_ang[e_idx] = ang
-                    frame_conf[e_idx] = float(0.88 + 0.08 * (1 - e_idx % 2))
+                    frame_conf[e_idx] = 0.0 if occ else float(0.88 + 0.08 * (1 - e_idx % 2))
                     frame_occ[e_idx] = occ
+                    frame_flood[e_idx] = flooded
 
                 if global_idx in overlay_targets:
+                    is_prompt_frame = global_idx == int(resolved_prompts.get("prompt_frame_idx", 0))
                     jpg = render_qc_overlay_jpeg(
                         c_frames[local_i],
                         frame_masks_hw,
                         label=f"{self.name} f={global_idx} t={t_val:.1f}s",
+                        tip_points_e2=frame_tip,
+                        prompt_boxes_norm=resolved_prompts["boxes_norm"] if is_prompt_frame else None,
+                        prompt_points_norm=resolved_prompts.get("points_norm") if is_prompt_frame else None,
+                        prompt_point_labels=resolved_prompts.get("point_labels") if is_prompt_frame else None,
                     )
                     qc_overlays.append((global_idx, jpg))
 
                 masks_14_list.append(frame_masks_14)
                 centroids_list.append(frame_c)
+                tips_list.append(frame_tip)
                 boxes_list.append(frame_b)
                 areas_list.append(frame_a)
                 angles_list.append(frame_ang)
                 confs_list.append(frame_conf)
                 occs_list.append(frame_occ)
+                floods_list.append(frame_flood)
                 global_idx += 1
 
         elapsed_s = time.monotonic() - t0
@@ -817,11 +940,13 @@ class MockToolTracker(BaseToolTracker):
             duration_s=duration_s,
             masks_14x14=np.stack(masks_14_list, axis=0),
             centroids=np.stack(centroids_list, axis=0),
+            tip_points=np.stack(tips_list, axis=0),
             boxes=np.stack(boxes_list, axis=0),
             areas=np.stack(areas_list, axis=0),
             angles=np.stack(angles_list, axis=0),
             confidences=np.stack(confs_list, axis=0),
             occlusion_flags=np.stack(occs_list, axis=0),
+            flood_flags=np.stack(floods_list, axis=0),
             elapsed_s=elapsed_s,
             decoder=decoder,
             init_prompts=resolved_prompts,
@@ -847,10 +972,82 @@ def _frames_rgb_to_sam2_tensor(
     return tensor.to(compute_device), orig_h, orig_w
 
 
+@contextmanager
+def _quiet_sam2_tqdm_if_headless() -> Iterator[None]:
+    """Suppress SAM 2's per-frame tqdm stderr spam during headless Kaggle Commit runs."""
+    is_tty = False
+    try:
+        is_tty = bool(sys.stderr and sys.stderr.isatty())
+    except Exception:
+        is_tty = False
+    if is_tty:
+        yield
+        return
+
+    import sam2.sam2_video_predictor as sam2_vp_mod  # type: ignore
+
+    orig_tqdm = getattr(sam2_vp_mod, "tqdm", None)
+    if orig_tqdm is not None:
+        sam2_vp_mod.tqdm = functools.partial(orig_tqdm, disable=True)
+    try:
+        yield
+    finally:
+        if orig_tqdm is not None:
+            sam2_vp_mod.tqdm = orig_tqdm
+
+
+def _add_sam2_box_and_points(
+    predictor: Any,
+    state: dict[str, Any],
+    *,
+    frame_idx: int,
+    obj_id: int,
+    box_px: np.ndarray,
+    pts_px: np.ndarray | None,
+    lbls_np: np.ndarray | None,
+) -> None:
+    """Register box + positive/negative refinement points jointly on ``frame_idx``."""
+    if pts_px is not None and lbls_np is not None and pts_px.shape[0] > 0:
+        try:
+            predictor.add_new_points_or_box(
+                inference_state=state,
+                frame_idx=frame_idx,
+                obj_id=obj_id,
+                box=box_px,
+                points=pts_px,
+                labels=lbls_np,
+            )
+            return
+        except (TypeError, ValueError):
+            predictor.add_new_points_or_box(
+                inference_state=state,
+                frame_idx=frame_idx,
+                obj_id=obj_id,
+                box=box_px,
+            )
+            predictor.add_new_points_or_box(
+                inference_state=state,
+                frame_idx=frame_idx,
+                obj_id=obj_id,
+                points=pts_px,
+                labels=lbls_np,
+                clear_old_points=False,
+            )
+            return
+
+    predictor.add_new_points_or_box(
+        inference_state=state,
+        frame_idx=frame_idx,
+        obj_id=obj_id,
+        box=box_px,
+    )
+
+
 class SAM2BaseTracker(BaseToolTracker):
     """Chunked in-memory SAM 2.1 video predictor wrapper (zero PNG/JPG writes)."""
 
     config_name: str = SAM2_VANILLA_CONFIG
+    hydra_overrides_extra: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -858,13 +1055,23 @@ class SAM2BaseTracker(BaseToolTracker):
         ckpt_path: Path | None = None,
         weights_dir: Path = Path("/tmp/gate1a_weights"),
         chunk_frames: int = SAM2_DEFAULT_CHUNK_FRAMES,
+        prompter_mode: str = "grounding_dino",
         seed: int = 42,
     ) -> None:
         super().__init__(device=device, seed=seed)
         self.ckpt_path = Path(ckpt_path) if ckpt_path is not None else None
         self.weights_dir = Path(weights_dir)
         self.chunk_frames = int(chunk_frames)
+        self.prompter_mode = str(prompter_mode)
         self._predictor: Any = None
+        self._dino_prompter: GroundingDINOToolPrompter | None = None
+
+    def _get_dino_prompter(self) -> GroundingDINOToolPrompter | None:
+        if self.prompter_mode.lower().strip() != "grounding_dino":
+            return None
+        if self._dino_prompter is None:
+            self._dino_prompter = GroundingDINOToolPrompter(device=self.device, weights_dir=self.weights_dir)
+        return self._dino_prompter
 
     def check_compatibility(self, device: str | None = None) -> dict[str, Any]:
         target = device or self.device
@@ -900,7 +1107,10 @@ class SAM2BaseTracker(BaseToolTracker):
         from sam2.build_sam import build_sam2_video_predictor  # type: ignore
 
         dev = torch.device(self.device)
-        predictor = build_sam2_video_predictor(self.config_name, str(self.ckpt_path), device=dev)
+        kwargs: dict[str, Any] = {"device": dev}
+        if self.hydra_overrides_extra:
+            kwargs["hydra_overrides_extra"] = list(self.hydra_overrides_extra)
+        predictor = build_sam2_video_predictor(self.config_name, str(self.ckpt_path), **kwargs)
         self._predictor = predictor
         return predictor
 
@@ -940,6 +1150,7 @@ class SAM2BaseTracker(BaseToolTracker):
         fps: float = TARGET_FPS,
         init_prompts: dict[str, Any] | None = None,
         max_frames: int | None = None,
+        domain: str = "auto",
     ) -> dict[str, Any]:
         compat = self.check_compatibility(self.device)
         if not compat["compatible"]:
@@ -953,15 +1164,17 @@ class SAM2BaseTracker(BaseToolTracker):
         all_ts: list[np.ndarray] = []
         masks_14_list: list[np.ndarray] = []
         centroids_list: list[np.ndarray] = []
+        tips_list: list[np.ndarray] = []
         boxes_list: list[np.ndarray] = []
         areas_list: list[np.ndarray] = []
         angles_list: list[np.ndarray] = []
         confs_list: list[np.ndarray] = []
         occs_list: list[np.ndarray] = []
+        floods_list: list[np.ndarray] = []
         qc_overlays: list[tuple[int, bytes]] = []
 
         resolved_prompts: dict[str, Any] | None = None
-        prev_masks: np.ndarray | None = None
+        prev_masks_low: np.ndarray | None = None
         prev_boxes_norm: list[list[float]] | None = None
         duration_s = 0.0
         decoder = "cv2"
@@ -974,15 +1187,51 @@ class SAM2BaseTracker(BaseToolTracker):
             duration_s = float(meta["duration_s"])
             decoder = str(meta["decoder"])
             n_total = int(meta["n_target_frames"])
+            h, w = int(c_frames.shape[1]), int(c_frames.shape[2])
+            gh, gw = _lowres_geom_hw(h, w, max_side=MASK_GEOM_SIDE)
+
+            if resolved_prompts is None:
+                resolved_prompts = build_video_init_prompts(
+                    c_frames,
+                    c_ts,
+                    prompter_mode=self.prompter_mode,
+                    domain=domain,
+                    user_prompts=init_prompts,
+                    dino_prompter=self._get_dino_prompter(),
+                )
+                prev_boxes_norm = [list(b) for b in resolved_prompts["boxes_norm"]]
+
+            prompt_fidx_chunk0 = int(np.clip(int(resolved_prompts.get("prompt_frame_idx", 0)), 0, c_frames.shape[0] - 1))
             overlay_targets = set(
                 np.linspace(0, max(n_total - 1, 0), min(QC_OVERLAY_COUNT, max(n_total, 1)), dtype=int).tolist()
             )
-            h, w = int(c_frames.shape[1]), int(c_frames.shape[2])
-            if resolved_prompts is None:
-                resolved_prompts = generate_shared_frame0_prompts(c_frames[0], init_prompts)
-                prev_boxes_norm = [list(b) for b in resolved_prompts["boxes_norm"]]
+            if chunk_idx == 0:
+                overlay_targets.add(prompt_fidx_chunk0)
+
             num_entities = len(resolved_prompts["boxes_norm"])
             all_ts.append(c_ts)
+
+            # On chunk boundaries (chunk_idx > 0), re-detect if any entity's carry-over mask is lost or flooded.
+            reprompt_det: dict[str, Any] | None = None
+            if chunk_idx > 0:
+                need_reprompt = prev_masks_low is None
+                if not need_reprompt and prev_masks_low is not None:
+                    for e_idx in range(num_entities):
+                        m_area = float((prev_masks_low[e_idx] > 0).mean())
+                        if m_area < CHUNK_CARRY_MIN_AREA or m_area > CHUNK_CARRY_MAX_AREA:
+                            need_reprompt = True
+                            break
+                if need_reprompt:
+                    reprompt_det = build_video_init_prompts(
+                        c_frames[:1],
+                        c_ts[:1],
+                        prompter_mode=self.prompter_mode,
+                        domain=domain,
+                        user_prompts=None,
+                        dino_prompter=self._get_dino_prompter(),
+                        onset_times_s=(0.0,),
+                        max_entities=num_entities,
+                    )
 
             ctx = (
                 torch.amp.autocast("cuda", dtype=torch.float16)
@@ -991,90 +1240,152 @@ class SAM2BaseTracker(BaseToolTracker):
             )
             with torch.inference_mode(), ctx:
                 state = self._init_state_from_memory(predictor, c_frames)
+                cond_fidx = prompt_fidx_chunk0 if chunk_idx == 0 else 0
                 for e_idx in range(num_entities):
                     obj_id = e_idx + 1
-                    if chunk_idx > 0 and prev_masks is not None and prev_masks[e_idx].any():
+                    carry_ok = False
+                    if chunk_idx > 0 and prev_masks_low is not None:
+                        prev_area = float((prev_masks_low[e_idx] > 0).mean())
+                        carry_ok = CHUNK_CARRY_MIN_AREA <= prev_area <= CHUNK_CARRY_MAX_AREA
+                    if carry_ok and prev_masks_low is not None:
+                        mask_full = prev_masks_low[e_idx]
+                        if mask_full.shape != (h, w):
+                            mask_full = cv2.resize(mask_full, (w, h), interpolation=cv2.INTER_NEAREST)
                         predictor.add_new_mask(
                             inference_state=state,
                             frame_idx=0,
                             obj_id=obj_id,
-                            mask=prev_masks[e_idx].astype(bool),
+                            mask=mask_full.astype(bool),
                         )
                     else:
-                        b_norm = (prev_boxes_norm or resolved_prompts["boxes_norm"])[e_idx]
+                        if chunk_idx == 0:
+                            b_norm = resolved_prompts["boxes_norm"][e_idx]
+                            pts_list = (resolved_prompts.get("points_norm") or [])[e_idx] if resolved_prompts.get("points_norm") else []
+                            lbls_list = (resolved_prompts.get("point_labels") or [])[e_idx] if resolved_prompts.get("point_labels") else []
+                        elif reprompt_det is not None and e_idx < len(reprompt_det.get("boxes_norm", [])):
+                            b_norm = reprompt_det["boxes_norm"][e_idx]
+                            pts_list = reprompt_det["points_norm"][e_idx]
+                            lbls_list = reprompt_det["point_labels"][e_idx]
+                        else:
+                            b_norm = (prev_boxes_norm or resolved_prompts["boxes_norm"])[e_idx]
+                            pts_list, lbls_list = refine_box_with_metal_and_blue_points(c_frames[0], b_norm)
+
                         box_px = np.array(
                             [b_norm[0] * (w - 1), b_norm[1] * (h - 1), b_norm[2] * (w - 1), b_norm[3] * (h - 1)],
                             dtype=np.float32,
                         )
-                        predictor.add_new_points_or_box(
-                            inference_state=state,
-                            frame_idx=0,
+                        pts_px = (
+                            np.array([[pt[0] * (w - 1), pt[1] * (h - 1)] for pt in pts_list], dtype=np.float32)
+                            if pts_list
+                            else None
+                        )
+                        lbls_np = np.array(lbls_list, dtype=np.int32) if lbls_list else None
+                        _add_sam2_box_and_points(
+                            predictor,
+                            state,
+                            frame_idx=cond_fidx,
                             obj_id=obj_id,
-                            box=box_px,
+                            box_px=box_px,
+                            pts_px=pts_px,
+                            lbls_np=lbls_np,
                         )
 
                 chunk_masks: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-                for out_frame_idx, out_obj_ids, out_mask_logits in predictor.propagate_in_video(state):
-                    fm_hw = np.zeros((num_entities, h, w), dtype=np.uint8)
-                    fc = np.zeros((num_entities,), dtype=np.float32)
-                    for slot, oid in enumerate(out_obj_ids):
-                        e_i = int(oid) - 1
-                        if 0 <= e_i < num_entities:
-                            logit_np = out_mask_logits[slot, 0].detach().float().cpu().numpy()
-                            mask_bool = logit_np > 0.0
-                            fm_hw[e_i] = mask_bool.astype(np.uint8)
-                            if mask_bool.any():
-                                prob = 1.0 / (1.0 + np.exp(-np.clip(logit_np[mask_bool], -20.0, 20.0)))
-                                fc[e_i] = float(prob.mean())
-                    chunk_masks[int(out_frame_idx)] = (fm_hw, fc)
+
+                def _collect_propagation(prop_iter: Any) -> None:
+                    for out_frame_idx, out_obj_ids, out_mask_logits in prop_iter:
+                        # Resize mask logits on GPU to aspect-preserving low-res (e.g. 144x256)
+                        # before .cpu().numpy() to eliminate 1080p PCIe transfers and speed up PCA ~50x.
+                        logits_low = out_mask_logits.detach().float()
+                        if logits_low.shape[-2:] != (gh, gw):
+                            logits_low = torch.nn.functional.interpolate(
+                                logits_low, size=(gh, gw), mode="bilinear", align_corners=False
+                            )
+                        logits_np = logits_low[:, 0].cpu().numpy()
+
+                        fm_low = np.zeros((num_entities, gh, gw), dtype=np.uint8)
+                        fc = np.zeros((num_entities,), dtype=np.float32)
+                        for slot, oid in enumerate(out_obj_ids):
+                            e_i = int(oid) - 1
+                            if 0 <= e_i < num_entities:
+                                l_arr = logits_np[slot]
+                                mask_bool = l_arr > 0.0
+                                fm_low[e_i] = mask_bool.astype(np.uint8)
+                                if mask_bool.any():
+                                    prob = 1.0 / (1.0 + np.exp(-np.clip(l_arr[mask_bool], -20.0, 20.0)))
+                                    fc[e_i] = float(prob.mean())
+                        chunk_masks[int(out_frame_idx)] = (fm_low, fc)
+
+                with _quiet_sam2_tqdm_if_headless():
+                    if cond_fidx == 0:
+                        _collect_propagation(predictor.propagate_in_video(state))
+                    else:
+                        _collect_propagation(predictor.propagate_in_video(state, start_frame_idx=cond_fidx, reverse=False))
+                        _collect_propagation(predictor.propagate_in_video(state, start_frame_idx=cond_fidx, reverse=True))
 
                 predictor.reset_state(state)
 
             if use_cuda_fp16:
                 torch.cuda.empty_cache()
 
-            last_fm_hw: np.ndarray | None = None
+            last_fm_low: np.ndarray | None = None
             for local_i in range(c_frames.shape[0]):
-                fm_hw, fc = chunk_masks.get(
+                fm_low, fc = chunk_masks.get(
                     local_i,
-                    (np.zeros((num_entities, h, w), dtype=np.uint8), np.zeros((num_entities,), dtype=np.float32)),
+                    (np.zeros((num_entities, gh, gw), dtype=np.uint8), np.zeros((num_entities,), dtype=np.float32)),
                 )
-                last_fm_hw = fm_hw
                 fm_14 = np.zeros((num_entities, GRID_SIZE, GRID_SIZE), dtype=np.uint8)
                 f_cent = np.full((num_entities, 2), np.nan, dtype=np.float32)
+                f_tip = np.full((num_entities, 2), np.nan, dtype=np.float32)
                 f_box = np.full((num_entities, 4), np.nan, dtype=np.float32)
                 f_area = np.zeros((num_entities,), dtype=np.float32)
                 f_ang = np.full((num_entities,), np.nan, dtype=np.float32)
                 f_occ = np.ones((num_entities,), dtype=bool)
+                f_flood = np.zeros((num_entities,), dtype=bool)
                 for e_idx in range(num_entities):
-                    fm_14[e_idx] = downsample_mask_to_14x14(fm_hw[e_idx])
-                    cent, box, area, ang, occ = extract_mask_geometry(fm_hw[e_idx])
+                    cent, tip, box, area, ang, occ, flooded = extract_mask_geometry(fm_low[e_idx])
+                    if flooded:
+                        # Purge flooded background mask so it cannot corrupt 14x14 tubelets, overlays, or chunk carry.
+                        fm_low[e_idx] = 0
+                        fc[e_idx] = 0.0
+                    elif not occ:
+                        fm_14[e_idx] = downsample_mask_to_14x14(fm_low[e_idx])
+                        if prev_boxes_norm is not None:
+                            prev_boxes_norm[e_idx] = [float(v) for v in box.tolist()]
                     f_cent[e_idx] = cent
+                    f_tip[e_idx] = tip
                     f_box[e_idx] = box
                     f_area[e_idx] = area
                     f_ang[e_idx] = ang
                     f_occ[e_idx] = occ
-                    if not occ and prev_boxes_norm is not None:
-                        prev_boxes_norm[e_idx] = [float(v) for v in box.tolist()]
+                    f_flood[e_idx] = flooded
 
+                last_fm_low = fm_low
                 if global_idx in overlay_targets:
+                    is_prompt_frame = chunk_idx == 0 and local_i == prompt_fidx_chunk0
                     jpg = render_qc_overlay_jpeg(
                         c_frames[local_i],
-                        fm_hw,
+                        fm_low,
                         label=f"{self.name} f={global_idx} t={float(c_ts[local_i]):.1f}s",
+                        tip_points_e2=f_tip,
+                        prompt_boxes_norm=resolved_prompts["boxes_norm"] if is_prompt_frame else None,
+                        prompt_points_norm=resolved_prompts.get("points_norm") if is_prompt_frame else None,
+                        prompt_point_labels=resolved_prompts.get("point_labels") if is_prompt_frame else None,
                     )
                     qc_overlays.append((global_idx, jpg))
 
                 masks_14_list.append(fm_14)
                 centroids_list.append(f_cent)
+                tips_list.append(f_tip)
                 boxes_list.append(f_box)
                 areas_list.append(f_area)
                 angles_list.append(f_ang)
                 confs_list.append(fc)
                 occs_list.append(f_occ)
+                floods_list.append(f_flood)
                 global_idx += 1
 
-            prev_masks = last_fm_hw
+            prev_masks_low = last_fm_low
             chunk_idx += 1
 
         elapsed_s = time.monotonic() - t0
@@ -1085,11 +1396,13 @@ class SAM2BaseTracker(BaseToolTracker):
             duration_s=duration_s,
             masks_14x14=np.stack(masks_14_list, axis=0),
             centroids=np.stack(centroids_list, axis=0),
+            tip_points=np.stack(tips_list, axis=0),
             boxes=np.stack(boxes_list, axis=0),
             areas=np.stack(areas_list, axis=0),
             angles=np.stack(angles_list, axis=0),
             confidences=np.stack(confs_list, axis=0),
             occlusion_flags=np.stack(occs_list, axis=0),
+            flood_flags=np.stack(floods_list, axis=0),
             elapsed_s=elapsed_s,
             decoder=decoder,
             init_prompts=resolved_prompts or {"boxes_norm": [], "source": "empty"},
@@ -1098,10 +1411,18 @@ class SAM2BaseTracker(BaseToolTracker):
 
 
 class SAM2VanillaTracker(SAM2BaseTracker):
-    """Vanilla SAM 2.1 (hiera_small) control tracker for bright open-surgery frames."""
+    """Vanilla SAM 2.1 (hiera_small @ 1024 px) accuracy baseline tracker."""
 
     name = "sam2_vanilla"
     config_name = SAM2_VANILLA_CONFIG
+
+
+class SAM2Tiny512Tracker(SAM2BaseTracker):
+    """Fast T4 SAM 2.1 (hiera_tiny @ 512 px) candidate targeting 3-4x higher T4 FPS."""
+
+    name = "sam2_tiny_512"
+    config_name = SAM2_TINY_CONFIG
+    hydra_overrides_extra = ("++model.image_size=512",)
 
 
 class SurgSAM2Tracker(SAM2BaseTracker):
@@ -1199,8 +1520,9 @@ class _OptionalHookTracker(BaseToolTracker):
         fps: float = TARGET_FPS,
         init_prompts: dict[str, Any] | None = None,
         max_frames: int | None = None,
+        domain: str = "auto",
     ) -> dict[str, Any]:
-        del fps, init_prompts, max_frames
+        del fps, init_prompts, max_frames, domain
         return {
             "tracker": self.name,
             "video_id": Path(video_path).stem,
@@ -1233,6 +1555,7 @@ class OFLSAM2Hook(_OptionalHookTracker):
 TRACKER_REGISTRY: dict[str, type[BaseToolTracker]] = {
     "mock": MockToolTracker,
     "sam2_vanilla": SAM2VanillaTracker,
+    "sam2_tiny_512": SAM2Tiny512Tracker,
     "surgsam2": SurgSAM2Tracker,
     "resurgsam2": ReSurgSAM2Hook,
     "surgslot_sam2": SurgSLOTSAM2Hook,
@@ -1246,6 +1569,7 @@ def create_tracker(
     device: str = "cpu",
     ckpt_path: Path | None = None,
     weights_dir: Path = Path("/tmp/gate1a_weights"),
+    prompter_mode: str = "grounding_dino",
     seed: int = 42,
     variant_tag: str | None = None,
 ) -> BaseToolTracker:
@@ -1255,18 +1579,32 @@ def create_tracker(
         raise ValueError(f"Unknown tracker '{name}'. Options: {sorted(TRACKER_REGISTRY)}")
     cls = TRACKER_REGISTRY[key]
     if key == "mock":
-        return MockToolTracker(device=device, seed=seed, variant_tag=variant_tag or "mock")
+        return MockToolTracker(
+            device=device,
+            seed=seed,
+            variant_tag=variant_tag or "mock",
+            prompter_mode=prompter_mode,
+        )
     if issubclass(cls, SAM2BaseTracker):
-        return cls(device=device, ckpt_path=ckpt_path, weights_dir=weights_dir, seed=seed)
+        return cls(
+            device=device,
+            ckpt_path=ckpt_path,
+            weights_dir=weights_dir,
+            prompter_mode=prompter_mode,
+            seed=seed,
+        )
     return cls(device=device, seed=seed)
 
 
 __all__ = [
     "TRACKER_REGISTRY",
+    "MAX_VALID_MASK_AREA",
+    "MASK_GEOM_SIDE",
     "BaseToolTracker",
     "MockToolTracker",
     "SAM2BaseTracker",
     "SAM2VanillaTracker",
+    "SAM2Tiny512Tracker",
     "SurgSAM2Tracker",
     "ReSurgSAM2Hook",
     "SurgSLOTSAM2Hook",

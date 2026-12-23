@@ -12,7 +12,7 @@ from pathlib import Path
 
 from src.v8_gate1a import TARGET_FPS
 from src.v8_gate1a.rclone_utils import ensure_rclone_installed
-from src.v8_gate1a.run_gate1a_qc import run_gate1a_qc
+from src.v8_gate1a.run_gate1a_qc import PROMPTER_CHOICES, run_gate1a_qc
 from src.v8_gate1a.run_smoke_od1 import run_smoke_od1
 from src.v8_gate1a.trackers import TRACKER_REGISTRY
 
@@ -23,11 +23,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--jigsaws-dir", type=Path, default=None)
     parser.add_argument("--aixsuture-dir", type=Path, default=None)
     parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_vanilla")
-    parser.add_argument("--trackers", nargs="+", default=["sam2_vanilla", "surgsam2"])
+    parser.add_argument("--trackers", nargs="+", default=["sam2_vanilla", "sam2_tiny_512"])
+    parser.add_argument("--prompter", choices=PROMPTER_CHOICES, default="grounding_dino")
     parser.add_argument("--ckpt-path", type=Path, default=None)
     parser.add_argument("--sam2-ckpt", type=Path, default=None)
+    parser.add_argument("--sam2-tiny-ckpt", type=Path, default=None)
     parser.add_argument("--surgsam2-ckpt", type=Path, default=None)
     parser.add_argument("--prompts-json", type=Path, default=None)
+    parser.add_argument("--clip-ids", nargs="*", default=None)
     parser.add_argument("--n-jigsaws", type=int, default=15)
     parser.add_argument("--n-aixsuture", type=int, default=15)
     parser.add_argument("--max-videos", type=int, default=None)
@@ -63,6 +66,8 @@ def main(argv: list[str] | None = None) -> None:
         ckpt_map: dict[str, Path] = {}
         if args.sam2_ckpt is not None:
             ckpt_map["sam2_vanilla"] = args.sam2_ckpt
+        if args.sam2_tiny_ckpt is not None:
+            ckpt_map["sam2_tiny_512"] = args.sam2_tiny_ckpt
         if args.surgsam2_ckpt is not None:
             ckpt_map["surgsam2"] = args.surgsam2_ckpt
         n_j_smoke = min(args.n_jigsaws, 5)
@@ -73,8 +78,10 @@ def main(argv: list[str] | None = None) -> None:
             jigsaws_dir=args.jigsaws_dir,
             aixsuture_dir=args.aixsuture_dir,
             trackers=args.trackers,
+            prompter=args.prompter,
             ckpt_map=ckpt_map,
             prompts_json=args.prompts_json,
+            clip_ids=args.clip_ids,
             n_jigsaws=n_j_smoke,
             n_aixsuture=n_a_smoke,
             max_videos=args.max_videos,
@@ -97,8 +104,10 @@ def main(argv: list[str] | None = None) -> None:
             jigsaws_dir=args.jigsaws_dir,
             aixsuture_dir=args.aixsuture_dir,
             tracker_name=args.tracker,
+            prompter=args.prompter,
             ckpt_path=args.ckpt_path,
             prompts_json=args.prompts_json,
+            clip_ids=args.clip_ids,
             n_jigsaws=args.n_jigsaws,
             n_aixsuture=args.n_aixsuture,
             max_videos=args.max_videos,

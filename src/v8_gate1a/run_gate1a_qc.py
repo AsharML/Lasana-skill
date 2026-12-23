@@ -38,6 +38,7 @@ from src.v8_gate1a.kinematics import (
     compute_dual_domain_verdict,
     evaluate_clip_noise_floor,
 )
+from src.v8_gate1a.prompters import prestage_prompter_weights
 from src.v8_gate1a.rclone_utils import upload_tar_to_drive
 from src.v8_gate1a.trackers import (
     TRACKER_REGISTRY,
@@ -47,6 +48,7 @@ from src.v8_gate1a.trackers import (
 
 VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov"}
 JIGSAWS_TASKS = ("Suturing", "Knot_Tying", "Needle_Passing")
+PROMPTER_CHOICES = ("grounding_dino", "auto_salience")
 MAX_TAR_MEMBERS = 500
 
 
@@ -155,6 +157,10 @@ def partition_clips(items: list[ClipItem], num_workers: int) -> list[list[ClipIt
 
 def save_primitives_npz(shard_path: Path, primitives: dict[str, Any]) -> Path:
     """Persist compact tracker primitives atomically as `.npz` (no raw frames)."""
+    centroids = np.asarray(primitives["centroids"], dtype=np.float32)
+    occ_flags = np.asarray(primitives["occlusion_flags"], dtype=bool)
+    tip_points = np.asarray(primitives.get("tip_points", centroids), dtype=np.float32)
+    flood_flags = np.asarray(primitives.get("flood_flags", np.zeros_like(occ_flags, dtype=bool)), dtype=bool)
     _save_npz_atomic(
         shard_path,
         timestamps_s=np.asarray(primitives["timestamps_s"], dtype=np.float32),
@@ -163,12 +169,14 @@ def save_primitives_npz(shard_path: Path, primitives: dict[str, Any]) -> Path:
         window_masks_8x14x14_packed=np.asarray(primitives["window_masks_8x14x14_packed"], dtype=np.uint8),
         window_masks_8x14x14_shape=np.asarray(primitives["window_masks_8x14x14_shape"], dtype=np.int32),
         window_bounds=np.asarray(primitives["window_bounds"], dtype=np.float32),
-        centroids=np.asarray(primitives["centroids"], dtype=np.float32),
+        centroids=centroids,
+        tip_points=tip_points,
         boxes=np.asarray(primitives["boxes"], dtype=np.float32),
         areas=np.asarray(primitives["areas"], dtype=np.float32),
         angles=np.asarray(primitives["angles"], dtype=np.float32),
         confidences=np.asarray(primitives["confidences"], dtype=np.float32),
-        occlusion_flags=np.asarray(primitives["occlusion_flags"], dtype=bool),
+        occlusion_flags=occ_flags,
+        flood_flags=flood_flags,
         duration_s=np.float32(primitives["duration_s"]),
         fps_measured=np.float32(primitives["fps_measured"]),
     )
@@ -236,6 +244,9 @@ def _worker_run_clips(
     prompts_map: dict[str, dict[str, Any]],
     snr_threshold: float,
     seed: int,
+    prompter_mode: str = "grounding_dino",
+    variant_tag: str | None = None,
+    shard_prefix: str = "",
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, bytes]]:
     seed_everything(seed)
     tracker = create_tracker(
@@ -243,12 +254,15 @@ def _worker_run_clips(
         device=device_str,
         ckpt_path=ckpt_path,
         weights_dir=weights_dir,
+        prompter_mode=prompter_mode,
         seed=seed,
+        variant_tag=variant_tag,
     )
+    label_name = variant_tag or tracker.name
     compat = tracker.check_compatibility(device_str)
     if not compat.get("compatible", False):
         return (
-            [{"tracker": tracker_name, "device": device_str, "compatibility": compat, "skipped": True}],
+            [{"tracker": label_name, "device": device_str, "compatibility": compat, "skipped": True}],
             [],
             {},
         )
@@ -264,11 +278,12 @@ def _worker_run_clips(
             fps=fps,
             init_prompts=init_prompt,
             max_frames=max_frames,
+            domain=clip.domain,
         )
         if prim.get("skipped"):
             results.append({**prim, "domain": clip.domain, "task": clip.task})
             continue
-        shard_name = f"{clip.domain}_{clip.clip_id}_{tracker.name}.npz"
+        shard_name = f"{shard_prefix}{clip.domain}_{clip.clip_id}_{label_name}.npz"
         shard_path = tmp_dir / shard_name
         save_primitives_npz(shard_path, prim)
         shard_strs.append(str(shard_path))
@@ -276,23 +291,35 @@ def _worker_run_clips(
         clip_metrics = evaluate_clip_noise_floor(prim, fps=fps, snr_threshold=snr_threshold)
         clip_metrics["domain"] = clip.domain
         clip_metrics["task"] = clip.task
+        clip_metrics["tracker"] = label_name
         clip_metrics["device"] = device_str
         clip_metrics["shard"] = f"primitives/{shard_name}"
         clip_metrics["init_prompts_source"] = prim.get("init_prompts_source", "auto")
         results.append(clip_metrics)
 
         for f_idx, jpg_bytes in prim.get("qc_overlays_jpeg", []):
-            key = f"{clip.domain}_{clip.clip_id}_{tracker.name}_f{f_idx:05d}.jpg"
+            key = f"{shard_prefix}{clip.domain}_{clip.clip_id}_{label_name}_f{f_idx:05d}.jpg"
             overlays_mem[key] = jpg_bytes
 
         elapsed = time.monotonic() - t0
+        r0_cov = clip_metrics["ring_coverage_14x14_tubelets"]["r0"]["mean_active_patch_fraction"]
         print(
-            f"[{device_str}] {clip.domain}/{clip.clip_id} ({tracker.name}) | "
+            f"[{device_str}] {clip.domain}/{clip.clip_id} ({label_name}) | "
             f"frames={clip_metrics['num_frames']} | fps={clip_metrics['fps_measured']:.2f} | "
-            f"surv={clip_metrics['survival_pct']:.1f}% | {elapsed:.1f}s",
+            f"surv={clip_metrics['survival_pct']:.1f}% | r0={r0_cov:.3f} | {elapsed:.1f}s",
             flush=True,
         )
     return results, shard_strs, overlays_mem
+
+
+def _match_requested_clip(video_path: Path, requested_ids_lower: set[str]) -> bool:
+    stem = video_path.stem.lower()
+    name = video_path.name.lower()
+    if stem in requested_ids_lower or name in requested_ids_lower:
+        return True
+    if stem.endswith("_capture1") and stem[: -len("_capture1")] in requested_ids_lower:
+        return True
+    return False
 
 
 def _select_clips(
@@ -303,7 +330,36 @@ def _select_clips(
     max_videos: int | None,
     seed: int,
     priority_ids: list[str] | None = None,
+    clip_ids: list[str] | None = None,
 ) -> list[ClipItem]:
+    req_set = {cid.strip().lower() for cid in (clip_ids or []) if cid and cid.strip()}
+    if req_set:
+        matched: list[ClipItem] = []
+        if jigsaws_dir is not None:
+            j_root = Path(jigsaws_dir)
+            if not j_root.is_dir():
+                raise FileNotFoundError(f"JIGSAWS directory not found: {j_root}")
+            all_j = sorted(p for p in j_root.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+            cap1 = [p for p in all_j if "capture1" in p.stem.lower()]
+            j_pool = cap1 if cap1 else all_j
+            for vp in j_pool:
+                if _match_requested_clip(vp, req_set):
+                    task_name = next((t for t in JIGSAWS_TASKS if t.lower() in str(vp).lower()), "unknown")
+                    matched.append(ClipItem(domain="jigsaws", clip_id=vp.stem, video_path=str(vp), task=task_name))
+        if aixsuture_dir is not None:
+            a_root = Path(aixsuture_dir)
+            if not a_root.is_dir():
+                raise FileNotFoundError(f"AIxSuture directory not found: {a_root}")
+            all_a = sorted(p for p in a_root.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+            for vp in all_a:
+                if _match_requested_clip(vp, req_set):
+                    matched.append(ClipItem(domain="aixsuture", clip_id=vp.stem, video_path=str(vp), task="open_suture"))
+        if max_videos is not None:
+            if max_videos < 1:
+                raise ValueError("--max-videos must be >= 1")
+            matched = matched[:max_videos]
+        return matched
+
     if max_videos is not None:
         if max_videos < 1:
             raise ValueError("--max-videos must be >= 1")
@@ -328,8 +384,10 @@ def run_gate1a_qc(
     jigsaws_dir: Path | None,
     aixsuture_dir: Path | None,
     tracker_name: str = "sam2_vanilla",
+    prompter: str = "grounding_dino",
     ckpt_path: Path | None = None,
     prompts_json: Path | None = None,
+    clip_ids: list[str] | None = None,
     n_jigsaws: int = 15,
     n_aixsuture: int = 15,
     max_videos: int | None = None,
@@ -350,17 +408,27 @@ def run_gate1a_qc(
 ) -> dict[str, Any]:
     """Execute Dual-Domain Gate 1A tracking QC and stationary noise-floor evaluation."""
     eff_tracker = "mock" if mock_tracker else tracker_name
+    eff_prompter = "auto_salience" if mock_tracker else prompter
     tmp_dir = Path(tmp_dir)
     out_tar = Path(out_tar)
     out_json = Path(out_json)
     tmp_dir.mkdir(parents=True, exist_ok=True)
     out_json.parent.mkdir(parents=True, exist_ok=True)
 
-    clips = _select_clips(jigsaws_dir, aixsuture_dir, n_jigsaws, n_aixsuture, max_videos, seed)
+    clips = _select_clips(
+        jigsaws_dir,
+        aixsuture_dir,
+        n_jigsaws,
+        n_aixsuture,
+        max_videos,
+        seed,
+        clip_ids=clip_ids,
+    )
     if dry_run and not clips:
         report = {
             "stage": "gate1a_qc",
             "tracker": eff_tracker,
+            "prompter": eff_prompter,
             "dry_run": True,
             "od1_locked": False,
             "message": "Dry run requested with no dataset directories mounted.",
@@ -369,7 +437,7 @@ def run_gate1a_qc(
         out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
         return report
     if not clips:
-        raise RuntimeError("No clips discovered. Provide --jigsaws-dir and/or --aixsuture-dir.")
+        raise RuntimeError("No clips discovered. Provide --jigsaws-dir and/or --aixsuture-dir (and valid --clip-ids).")
 
     prompts_map = _load_prompts_map(prompts_json)
     devices = ["cpu"] if eff_tracker == "mock" and (num_gpus is None or num_gpus == 0) else resolve_devices(num_gpus)
@@ -378,8 +446,10 @@ def run_gate1a_qc(
     shards = partition_clips(clips, n_workers)
 
     staged_ckpt = prestage_tracker_weights(eff_tracker, weights_dir, ckpt_path)
+    prestage_prompter_weights(eff_prompter, weights_dir)
     print(
-        f"Gate 1A QC: {len(clips)} clips | tracker={eff_tracker} | workers={devices} | fps={fps}",
+        f"Gate 1A QC: {len(clips)} clips | tracker={eff_tracker} | prompter={eff_prompter} | "
+        f"workers={devices} | fps={fps}",
         flush=True,
     )
     t_start = time.monotonic()
@@ -396,6 +466,7 @@ def run_gate1a_qc(
             prompts_map,
             snr_threshold,
             seed,
+            eff_prompter,
         )
     else:
         ctx = mp.get_context("spawn")
@@ -413,6 +484,7 @@ def run_gate1a_qc(
                     prompts_map,
                     snr_threshold,
                     seed + i,
+                    eff_prompter,
                 )
                 for i, (dev, shard) in enumerate(zip(devices, shards))
             ]
@@ -447,6 +519,7 @@ def run_gate1a_qc(
     report: dict[str, Any] = {
         "stage": "gate1a_qc",
         "tracker": eff_tracker,
+        "prompter": eff_prompter,
         "devices_used": devices,
         "target_fps": float(fps),
         "elapsed_total_s": round(elapsed_total, 2),
@@ -487,8 +560,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--jigsaws-dir", type=Path, default=None)
     parser.add_argument("--aixsuture-dir", type=Path, default=None)
     parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_vanilla")
+    parser.add_argument("--prompter", choices=PROMPTER_CHOICES, default="grounding_dino")
     parser.add_argument("--ckpt-path", type=Path, default=None)
     parser.add_argument("--prompts-json", type=Path, default=None)
+    parser.add_argument("--clip-ids", nargs="*", default=None)
     parser.add_argument("--n-jigsaws", type=int, default=15)
     parser.add_argument("--n-aixsuture", type=int, default=15)
     parser.add_argument("--max-videos", type=int, default=None)
@@ -513,8 +588,10 @@ def main(argv: list[str] | None = None) -> None:
         jigsaws_dir=args.jigsaws_dir,
         aixsuture_dir=args.aixsuture_dir,
         tracker_name=args.tracker,
+        prompter=args.prompter,
         ckpt_path=args.ckpt_path,
         prompts_json=args.prompts_json,
+        clip_ids=args.clip_ids,
         n_jigsaws=args.n_jigsaws,
         n_aixsuture=args.n_aixsuture,
         max_videos=args.max_videos,

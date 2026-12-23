@@ -384,11 +384,32 @@ def evaluate_clip_noise_floor(
     centroids = np.asarray(primitives["centroids"], dtype=np.float64)
     n_frames = int(centroids.shape[0])
     occ = np.asarray(primitives["occlusion_flags"], dtype=bool)
+    flood = np.asarray(primitives.get("flood_flags", np.zeros_like(occ, dtype=bool)), dtype=bool)
+    flood_rejected_rate = float(flood.mean()) if flood.size > 0 else 0.0
     any_detected = np.any(~occ, axis=1) if occ.size > 0 else np.zeros((n_frames,), dtype=bool)
     survival_rate = float(any_detected.mean()) if n_frames > 0 else 0.0
 
     kin = compute_kinematic_derivatives(centroids, fps=fps)
     swap_metrics = compute_id_swap_and_teleport_metrics(centroids)
+
+    tip_vel_snr = float("nan")
+    tip_jerk_snr = float("nan")
+    tip_bp_snr = float("nan")
+    if "tip_points" in primitives:
+        tips = np.asarray(primitives["tip_points"], dtype=np.float64)
+        kin_tip = compute_kinematic_derivatives(tips, fps=fps)
+        tip_bp_tracks: list[np.ndarray] = []
+        for e in range(tips.shape[1]):
+            tv_ok = np.isfinite(kin_tip["smooth_vel"][:, e])
+            _, tbp_t = compute_welch_bandpower(kin_tip["smooth_vel"][:, e], tv_ok, fps=fps)
+            tip_bp_tracks.append(tbp_t)
+        tip_vel_snr = compute_active_stationary_snr(kin_tip["smooth_vel"], kin_tip["smooth_vel"])
+        tip_jerk_snr = compute_active_stationary_snr(kin_tip["smooth_jerk"], kin_tip["smooth_vel"])
+        tip_bp_snr = (
+            compute_active_stationary_snr(np.stack(tip_bp_tracks, axis=1), kin_tip["smooth_vel"])
+            if tip_bp_tracks
+            else float("nan")
+        )
 
     # Welch 3-6 Hz bandpower on raw vs. smoothed speed tracks per entity.
     raw_bp_tracks: list[np.ndarray] = []
@@ -446,6 +467,7 @@ def evaluate_clip_noise_floor(
         "fps_measured": round(float(primitives.get("fps_measured", 0.0)), 3),
         "survival_rate": round(survival_rate, 5),
         "survival_pct": round(100.0 * survival_rate, 2),
+        "flood_rejected_rate": round(flood_rejected_rate, 5),
         "id_swap": swap_metrics,
         "ring_coverage_14x14_per_frame": frame_ring,
         "ring_coverage_14x14_tubelets": tubelet_ring,
@@ -459,14 +481,28 @@ def evaluate_clip_noise_floor(
             "jerk": _clean(sm_jerk_snr),
             "bandpower_3_6hz": _clean(sm_bp_snr),
         },
+        "snr_smoothed_tip": {
+            "velocity": _clean(tip_vel_snr),
+            "jerk": _clean(tip_jerk_snr),
+            "bandpower_3_6hz": _clean(tip_bp_snr),
+        },
         "bandpower_3_6hz_mean": {
             "raw": _safe_finite_mean(raw_bp_scalars),
             "smoothed": _safe_finite_mean(sm_bp_scalars),
         },
         "admissibility": {
-            "velocity": bool(np.isfinite(sm_vel_snr) and sm_vel_snr > snr_threshold),
-            "jerk": bool(np.isfinite(sm_jerk_snr) and sm_jerk_snr > snr_threshold),
-            "bandpower_3_6hz": bool(np.isfinite(sm_bp_snr) and sm_bp_snr > snr_threshold),
+            "velocity": bool(
+                (np.isfinite(sm_vel_snr) and sm_vel_snr > snr_threshold)
+                or (np.isfinite(tip_vel_snr) and tip_vel_snr > snr_threshold)
+            ),
+            "jerk": bool(
+                (np.isfinite(sm_jerk_snr) and sm_jerk_snr > snr_threshold)
+                or (np.isfinite(tip_jerk_snr) and tip_jerk_snr > snr_threshold)
+            ),
+            "bandpower_3_6hz": bool(
+                (np.isfinite(sm_bp_snr) and sm_bp_snr > snr_threshold)
+                or (np.isfinite(tip_bp_snr) and tip_bp_snr > snr_threshold)
+            ),
         },
         "savgol_window_frames": int(kin["savgol_window_frames"][0]),
     }
@@ -503,6 +539,7 @@ def aggregate_domain_report(
     projected_2gpu_h = projected_1gpu_h / 2.0 if projected_1gpu_h is not None else None
 
     mean_survival = float(np.mean([float(r["survival_rate"]) for r in clip_reports]))
+    mean_flood_rej = float(np.mean([float(r.get("flood_rejected_rate", 0.0)) for r in clip_reports]))
     mean_tp_rate = float(np.mean([float(r["id_swap"]["teleport_rate"]) for r in clip_reports]))
     mean_lr_swap = float(np.mean([float(r["id_swap"]["lr_swap_rate"]) for r in clip_reports]))
     mean_jump = float(np.mean([float(r["id_swap"]["id_swap_or_jump_rate"]) for r in clip_reports]))
@@ -517,19 +554,29 @@ def aggregate_domain_report(
         }
 
     def _agg_snr(group: str, metric: str) -> float | None:
-        return _safe_finite_median([r[group][metric] for r in clip_reports if r[group][metric] is not None])
+        return _safe_finite_median(
+            [r[group][metric] for r in clip_reports if group in r and r[group].get(metric) is not None]
+        )
 
     snr_raw = {m: _agg_snr("snr_raw", m) for m in ("velocity", "jerk", "bandpower_3_6hz")}
     snr_sm = {m: _agg_snr("snr_smoothed", m) for m in ("velocity", "jerk", "bandpower_3_6hz")}
+    snr_sm_tip = {m: _agg_snr("snr_smoothed_tip", m) for m in ("velocity", "jerk", "bandpower_3_6hz")}
 
-    admit_vel = bool(snr_sm["velocity"] is not None and snr_sm["velocity"] > snr_threshold)
-    admit_jerk = bool(snr_sm["jerk"] is not None and snr_sm["jerk"] > snr_threshold)
-    admit_bp = bool(snr_sm["bandpower_3_6hz"] is not None and snr_sm["bandpower_3_6hz"] > snr_threshold)
+    def _clears(a: float | None, b: float | None) -> bool:
+        return bool((a is not None and a > snr_threshold) or (b is not None and b > snr_threshold))
+
+    admit_vel = _clears(snr_sm["velocity"], snr_sm_tip["velocity"])
+    admit_jerk = _clears(snr_sm["jerk"], snr_sm_tip["jerk"])
+    admit_bp = _clears(snr_sm["bandpower_3_6hz"], snr_sm_tip["bandpower_3_6hz"])
     admit_bimanual = bool(mean_lr_swap <= id_swap_max_rate and mean_tp_rate <= id_swap_max_rate)
-    admit_ring = bool(ring_agg["r1"]["empty_global_fallback_rate"] <= (1.0 - survival_threshold + 0.05))
+    r0_cov = float(ring_agg["r0"]["mean_active_patch_fraction"])
+    admit_ring = bool(
+        ring_agg["r1"]["empty_global_fallback_rate"] <= (1.0 - survival_threshold + 0.05)
+        and 0.005 <= r0_cov <= 0.35
+    )
 
     survival_ok = mean_survival >= survival_threshold
-    if survival_ok and admit_vel and admit_jerk and admit_bimanual:
+    if survival_ok and admit_ring and admit_vel and admit_jerk and admit_bimanual:
         domain_status = "PASS"
     elif survival_ok and admit_ring and admit_vel:
         domain_status = "PARTIAL"
@@ -550,12 +597,14 @@ def aggregate_domain_report(
         "survival_rate": round(mean_survival, 5),
         "survival_pct": round(100.0 * mean_survival, 2),
         "survival_pass_target_pct": round(100.0 * survival_threshold, 1),
+        "flood_rejected_rate": round(mean_flood_rej, 5),
         "teleport_rate": round(mean_tp_rate, 6),
         "lr_swap_rate": round(mean_lr_swap, 6),
         "id_swap_or_jump_rate": round(mean_jump, 6),
         "ring_coverage_14x14_tubelets": ring_agg,
         "snr_raw_median": snr_raw,
         "snr_smoothed_median": snr_sm,
+        "snr_smoothed_tip_median": snr_sm_tip,
         "snr_threshold": float(snr_threshold),
         "admissibility": {
             "admit_velocity": admit_vel,

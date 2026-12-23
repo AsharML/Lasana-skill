@@ -17,18 +17,27 @@ import numpy as np
 
 from src.v8_gate0.extract_surgmotion_global import compute_window_bounds, resolve_devices
 from src.v8_gate1a.kinematics import (
+    aggregate_domain_report,
     compute_active_stationary_snr,
     compute_kinematic_derivatives,
     compute_welch_bandpower,
     interpolate_short_gaps,
 )
+from src.v8_gate1a.prompters import (
+    _box_containment,
+    _box_nonblue_motion_score,
+    filter_and_select_tool_boxes,
+    refine_box_with_metal_and_blue_points,
+)
 from src.v8_gate1a.rclone_utils import RCLONE_UPLOAD_FLAGS, upload_tar_to_drive
 from src.v8_gate1a.run_gate1a_qc import partition_clips, run_gate1a_qc
 from src.v8_gate1a.run_smoke_od1 import run_smoke_od1
 from src.v8_gate1a.trackers import (
+    TRACKER_REGISTRY,
     ReSurgSAM2Hook,
     build_window_tubelet_masks,
     dilate_14x14_masks,
+    extract_mask_geometry,
     pack_binary_masks,
     unpack_binary_masks,
 )
@@ -306,6 +315,175 @@ class TestGate1APipeline(unittest.TestCase):
             self.assertIn("noise_floor_report.json", names)
             self.assertTrue(any(n.startswith("primitives/") and n.endswith(".npz") for n in names))
             self.assertTrue(any(n.startswith("qc_overlays/") and n.endswith(".jpg") for n in names))
+
+            # Verify --clip-ids exact/stem selection and tip_points + flood_flags persistence.
+            sub_tar = work_dir / "sub_qc.tar"
+            sub_json = work_dir / "sub_report.json"
+            sub_rep = run_gate1a_qc(
+                jigsaws_dir=j_dir,
+                aixsuture_dir=a_dir,
+                clip_ids=["A02", "Knot_Tying_B001"],
+                num_gpus=0,
+                tmp_dir=tmp_shards / "sub_qc",
+                out_tar=sub_tar,
+                out_json=sub_json,
+                mock_tracker=True,
+            )
+            self.assertEqual(sub_rep["num_clips_completed"], 2)
+            self.assertIn("snr_smoothed_tip_median", sub_rep["aixsuture"])
+            self.assertIn("flood_rejected_rate", sub_rep["aixsuture"])
+            npz_files = list((tmp_shards / "sub_qc").glob("*.npz"))
+            self.assertEqual(len(npz_files), 2)
+            with np.load(npz_files[0]) as npz_data:
+                self.assertIn("tip_points", npz_data.files)
+                self.assertIn("flood_flags", npz_data.files)
+                self.assertEqual(npz_data["tip_points"].shape, npz_data["centroids"].shape)
+
+    def test_prompter_box_sanity_and_metal_blue_points(self) -> None:
+        h, w = 240, 320
+        # Blue surgical drape / nitrile glove background in RGB -> OpenCV HSV H~107, S~218, V=210.
+        frame_rgb = np.zeros((h, w, 3), dtype=np.uint8)
+        frame_rgb[:, :] = (30, 110, 210)
+
+        # Flat white suture label card in top-right (should be rejected as uniform paper/card).
+        frame_rgb[15:80, 210:305] = (242, 242, 242)
+
+        # Two elongated metallic instruments (low saturation, high gradient edges).
+        cv2.line(frame_rgb, (45, 75), (125, 145), (185, 188, 192), 7)
+        cv2.line(frame_rgb, (45, 75), (125, 145), (90, 92, 95), 2)
+        cv2.line(frame_rgb, (255, 165), (175, 125), (190, 192, 195), 7)
+        cv2.line(frame_rgb, (255, 165), (175, 125), (85, 88, 92), 2)
+
+        candidate_boxes = [
+            [0.04, 0.08, 0.96, 0.92],  # 77% giant drape box -> REJECT (> 0.30)
+            [0.10, 0.10, 0.11, 0.12],  # tiny speckle -> REJECT (< 0.0015)
+            [210 / 319, 15 / 239, 305 / 319, 80 / 239],  # flat white card -> REJECT
+            [168 / 319, 118 / 239, 262 / 319, 174 / 239],  # valid right tool
+            [38 / 319, 68 / 239, 132 / 319, 152 / 239],  # valid left tool
+            [40 / 319, 70 / 239, 130 / 319, 150 / 239],  # NMS duplicate of left tool
+        ]
+        candidate_scores = [0.97, 0.91, 0.89, 0.76, 0.81, 0.65]
+
+        kept_boxes, kept_scores = filter_and_select_tool_boxes(
+            candidate_boxes,
+            candidate_scores,
+            frame_rgb=frame_rgb,
+            max_entities=2,
+        )
+        self.assertEqual(len(kept_boxes), 2)
+        self.assertEqual(len(kept_scores), 2)
+        # Canonicalized left-to-right (entity 0 = left tool, entity 1 = right tool).
+        self.assertLess(kept_boxes[0][0], kept_boxes[1][0])
+        for b in kept_boxes:
+            area = (b[2] - b[0]) * (b[3] - b[1])
+            self.assertLessEqual(area, 0.30)
+            self.assertGreaterEqual(area, 0.0015)
+
+        pts_norm, pt_labels = refine_box_with_metal_and_blue_points(frame_rgb, kept_boxes[0])
+        self.assertEqual(pt_labels[0], 1)
+        self.assertIn(0, pt_labels)
+        hsv = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2HSV)
+        pos_x = int(round(pts_norm[0][0] * (w - 1)))
+        pos_y = int(round(pts_norm[0][1] * (h - 1)))
+        # Positive point must sit on the achromatic metal tool (low saturation), never on blue drape.
+        self.assertLess(int(hsv[pos_y, pos_x, 1]), 70)
+        for pt, lbl in zip(pts_norm[1:], pt_labels[1:]):
+            self.assertEqual(lbl, 0)
+            nx = int(round(pt[0] * (w - 1)))
+            ny = int(round(pt[1] * (h - 1)))
+            self.assertTrue(85 <= int(hsv[ny, nx, 0]) <= 135)
+            self.assertGreaterEqual(int(hsv[ny, nx, 1]), 55)
+
+        # Verify MIS top-bar rejection, nested tip-inside-arm containment NMS, and L/R balance.
+        mis_candidates = [
+            [0.12, 0.00, 0.97, 0.29],  # wide top gantry bar -> REJECT
+            [0.05, 0.55, 0.52, 0.85],  # left arm shaft -> KEEP
+            [0.36, 0.62, 0.50, 0.78],  # nested left tip inside shaft (containment > 0.65) -> REJECT
+            [0.10, 0.60, 0.35, 0.75],  # second left box -> MUST NOT crowd out right arm
+            [0.62, 0.50, 0.96, 0.82],  # right arm shaft -> KEEP
+        ]
+        mis_scores = [0.95, 0.82, 0.79, 0.75, 0.40]
+        mis_kept, _ = filter_and_select_tool_boxes(mis_candidates, mis_scores, domain="jigsaws", max_entities=2)
+        self.assertEqual(len(mis_kept), 2)
+        self.assertLess(0.5 * (mis_kept[0][0] + mis_kept[0][2]), 0.50)
+        self.assertGreaterEqual(0.5 * (mis_kept[1][0] + mis_kept[1][2]), 0.50)
+        self.assertGreater(_box_containment(mis_candidates[1], mis_candidates[2]), 0.65)
+
+        # Verify non-blue motion scoring prioritizes active moving tool over stationary spare tool.
+        frames_seq = np.zeros((40, h, w, 3), dtype=np.uint8)
+        frames_seq[:, :] = (30, 110, 210)  # blue drape
+        # Stationary spare silver tool on left in every frame.
+        cv2.line(frames_seq[0], (30, 60), (65, 160), (190, 192, 195), 7)
+        for fi in range(1, 40):
+            frames_seq[fi] = frames_seq[0].copy()
+        # Active moving gold/silver needle holder over center white card.
+        cv2.rectangle(frames_seq[0], (100, 70), (220, 170), (235, 235, 235), -1)
+        for fi in range(1, 40):
+            cv2.rectangle(frames_seq[fi], (100, 70), (220, 170), (235, 235, 235), -1)
+        cv2.line(frames_seq[0], (120, 100), (200, 110), (95, 95, 95), 6)
+        cv2.line(frames_seq[30], (125, 145), (210, 155), (95, 95, 95), 6)
+        spare_box = [25 / 319, 55 / 239, 70 / 319, 165 / 239]
+        active_box = [115 / 319, 95 / 239, 215 / 319, 160 / 239]
+        spare_mot = _box_nonblue_motion_score(frames_seq, 0, spare_box, ref_offset=30)
+        active_mot = _box_nonblue_motion_score(frames_seq, 0, active_box, ref_offset=30)
+        self.assertLess(spare_mot, 1.0)
+        self.assertGreater(active_mot, 10.0)
+
+    def test_flood_gate_and_pca_distal_tip_partial_occlusion(self) -> None:
+        self.assertIn("sam2_tiny_512", TRACKER_REGISTRY)
+        gh, gw = 144, 256
+
+        # 1. Flooded background mask (>20% area) MUST be rejected with NaN geometry.
+        flooded_mask = np.zeros((gh, gw), dtype=np.uint8)
+        flooded_mask[15:130, 20:230] = 1  # ~65% area
+        cent_f, tip_f, box_f, area_f, ang_f, occ_f, is_flood = extract_mask_geometry(flooded_mask)
+        self.assertTrue(is_flood)
+        self.assertTrue(occ_f)
+        self.assertGreater(area_f, 0.20)
+        self.assertTrue(np.all(np.isnan(cent_f)))
+        self.assertTrue(np.all(np.isnan(tip_f)))
+        self.assertTrue(np.all(np.isnan(box_f)))
+        self.assertTrue(np.isnan(ang_f))
+
+        # Also verify aggregate_domain_report rejects flooded r0 (>0.35) in admit_peritool_ring.
+        fake_flooded_clip = {
+            "fps_measured": 9.5,
+            "duration_s": 60.0,
+            "survival_rate": 0.95,
+            "flood_rejected_rate": 0.0,
+            "id_swap": {"teleport_rate": 0.0, "lr_swap_rate": 0.0, "id_swap_or_jump_rate": 0.0},
+            "ring_coverage_14x14_tubelets": {
+                "r0": {"mean_active_patch_fraction": 0.85, "empty_global_fallback_rate": 0.0},
+                "r1": {"mean_active_patch_fraction": 0.92, "empty_global_fallback_rate": 0.0},
+                "r2": {"mean_active_patch_fraction": 0.97, "empty_global_fallback_rate": 0.0},
+            },
+            "snr_raw": {"velocity": 3.0, "jerk": 1.2, "bandpower_3_6hz": 1.1},
+            "snr_smoothed": {"velocity": 4.0, "jerk": 1.5, "bandpower_3_6hz": 1.3},
+            "snr_smoothed_tip": {"velocity": 4.1, "jerk": 1.6, "bandpower_3_6hz": 1.4},
+        }
+        dom_rep = aggregate_domain_report("aixsuture", [fake_flooded_clip])
+        self.assertFalse(dom_rep["admissibility"]["admit_peritool_ring"])
+        self.assertEqual(dom_rep["status"], "FAIL")
+
+        # 2. Partial hand occlusion on proximal tool shaft: PCA distal tip stays anchored while centroid jumps.
+        full_shaft = np.zeros((gh, gw), dtype=np.uint8)
+        cv2.line(full_shaft, (20, 18), (120, 70), 1, 5)
+        cent_full, tip_full, _, _, _, occ_full, flood_full = extract_mask_geometry(full_shaft)
+        self.assertFalse(occ_full)
+        self.assertFalse(flood_full)
+
+        # Simulate a blue-gloved hand covering the outer 45% of the tool handle (x < 65); tip at (120, 70) is motionless.
+        occluded_shaft = full_shaft.copy()
+        occluded_shaft[:, :65] = 0
+        cent_occ, tip_occ, _, _, _, occ_part, flood_part = extract_mask_geometry(occluded_shaft)
+        self.assertFalse(occ_part)
+        self.assertFalse(flood_part)
+
+        centroid_shift = float(np.linalg.norm(cent_occ - cent_full))
+        tip_shift = float(np.linalg.norm(tip_occ - tip_full))
+        self.assertGreater(centroid_shift, 0.08)
+        self.assertLess(tip_shift, 0.01)
+        self.assertLess(tip_shift, 0.15 * centroid_shift)
 
 
 if __name__ == "__main__":

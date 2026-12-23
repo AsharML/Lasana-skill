@@ -12,4 +12,7 @@ dist/
 *.pth
 *.safetensors
 *.npz
+*.tar
+/gate1a_dual_qc/
+/noise_floor_report.json
 .env
