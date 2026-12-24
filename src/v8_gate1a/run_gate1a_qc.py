@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import gc
 import io
 import json
 import multiprocessing as mp
 import os
 from pathlib import Path
+import queue
 import random
 import tarfile
 from tempfile import NamedTemporaryFile
@@ -25,6 +27,7 @@ import time
 from typing import Any
 
 import numpy as np
+import torch
 
 from src.v8_gate0.extract_surgmotion_global import _save_npz_atomic, resolve_devices
 from src.v8_gate1a import (
@@ -379,11 +382,233 @@ def _select_clips(
     return j_clips + a_clips
 
 
+def _queue_worker_loop(
+    device_str: str,
+    task_queue: Any,
+    result_queue: Any,
+    stop_event: Any,
+    tracker_name: str,
+    ckpt_path: Path | None,
+    weights_dir: Path,
+    tmp_dir: Path,
+    fps: float,
+    max_frames: int | None,
+    prompts_map: dict[str, dict[str, Any]],
+    snr_threshold: float,
+    seed: int,
+    prompter_mode: str = "grounding_dino",
+    variant_tag: str | None = None,
+    shard_prefix: str = "",
+) -> None:
+    """Persistent GPU/CPU worker consuming clips from ``task_queue`` until empty or stopped."""
+    seed_everything(seed)
+    tracker = create_tracker(
+        tracker_name,
+        device=device_str,
+        ckpt_path=ckpt_path,
+        weights_dir=weights_dir,
+        prompter_mode=prompter_mode,
+        seed=seed,
+        variant_tag=variant_tag,
+    )
+    label_name = variant_tag or tracker.name
+    compat = tracker.check_compatibility(device_str)
+    if not compat.get("compatible", False):
+        result_queue.put(
+            ("incompatible", {"tracker": label_name, "device": device_str, "compatibility": compat, "skipped": True})
+        )
+        return
+
+    while not stop_event.is_set():
+        try:
+            clip = task_queue.get(timeout=1.0)
+        except queue.Empty:
+            if task_queue.empty():
+                break
+            continue
+        if clip is None:
+            break
+        if stop_event.is_set():
+            break
+
+        t0 = time.monotonic()
+        try:
+            init_prompt = prompts_map.get(clip.clip_id) or prompts_map.get(f"{clip.domain}:{clip.clip_id}")
+            prim = tracker.track_video(
+                Path(clip.video_path),
+                fps=fps,
+                init_prompts=init_prompt,
+                max_frames=max_frames,
+                domain=clip.domain,
+            )
+            if prim.get("skipped"):
+                result_queue.put(("clip", {**prim, "domain": clip.domain, "task": clip.task}, None, {}))
+                continue
+            shard_name = f"{shard_prefix}{clip.domain}_{clip.clip_id}_{label_name}.npz"
+            shard_path = tmp_dir / shard_name
+            save_primitives_npz(shard_path, prim)
+
+            clip_metrics = evaluate_clip_noise_floor(prim, fps=fps, snr_threshold=snr_threshold)
+            clip_metrics["domain"] = clip.domain
+            clip_metrics["task"] = clip.task
+            clip_metrics["tracker"] = label_name
+            clip_metrics["device"] = device_str
+            clip_metrics["shard"] = f"primitives/{shard_name}"
+            clip_metrics["init_prompts_source"] = prim.get("init_prompts_source", "auto")
+
+            ov_mem: dict[str, bytes] = {}
+            for f_idx, jpg_bytes in prim.get("qc_overlays_jpeg", []):
+                key = f"{shard_prefix}{clip.domain}_{clip.clip_id}_{label_name}_f{f_idx:05d}.jpg"
+                ov_mem[key] = jpg_bytes
+
+            elapsed = time.monotonic() - t0
+            r0_cov = clip_metrics["ring_coverage_14x14_tubelets"]["r0"]["mean_active_patch_fraction"]
+            print(
+                f"[{device_str}] {clip.domain}/{clip.clip_id} ({label_name}) | "
+                f"frames={clip_metrics['num_frames']} | fps={clip_metrics['fps_measured']:.2f} | "
+                f"surv={clip_metrics['survival_pct']:.1f}% | r0={r0_cov:.3f} | {elapsed:.1f}s",
+                flush=True,
+            )
+            result_queue.put(("clip", clip_metrics, str(shard_path), ov_mem))
+        except Exception as exc:
+            err_rec = {
+                "domain": clip.domain,
+                "task": clip.task,
+                "video_id": clip.clip_id,
+                "tracker": label_name,
+                "device": device_str,
+                "skipped": True,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            print(f"[{device_str}] ERROR on {clip.domain}/{clip.clip_id}: {err_rec['error']}", flush=True)
+            result_queue.put(("clip", err_rec, None, {}))
+        finally:
+            gc.collect()
+            if device_str.startswith("cuda") and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    result_queue.put(("done", device_str))
+
+
+def _assemble_gate1a_report(
+    *,
+    clip_rows: list[dict[str, Any]],
+    eff_tracker: str,
+    eff_prompter: str,
+    devices: list[str],
+    fps: float,
+    elapsed_total: float,
+    num_clips_requested: int,
+    snr_threshold: float,
+    survival_threshold: float,
+    max_runtime_hours: float,
+    checkpoint_interval_min: float,
+    checkpoints_flushed: int,
+    stopped_due_to_time_limit: bool,
+    is_intermediate: bool = False,
+) -> dict[str, Any]:
+    valid_j = [r for r in clip_rows if not r.get("skipped") and r.get("domain") == "jigsaws"]
+    valid_a = [r for r in clip_rows if not r.get("skipped") and r.get("domain") == "aixsuture"]
+    skipped = [r for r in clip_rows if r.get("skipped")]
+
+    j_rep = aggregate_domain_report(
+        "jigsaws",
+        valid_j,
+        snr_threshold=snr_threshold,
+        survival_threshold=survival_threshold,
+        target_fps=fps,
+    ) if valid_j else None
+    a_rep = aggregate_domain_report(
+        "aixsuture",
+        valid_a,
+        snr_threshold=snr_threshold,
+        survival_threshold=survival_threshold,
+        target_fps=fps,
+    ) if valid_a else None
+    verdict = compute_dual_domain_verdict(j_rep, a_rep)
+
+    return {
+        "stage": "gate1a_qc",
+        "tracker": eff_tracker,
+        "prompter": eff_prompter,
+        "devices_used": devices,
+        "target_fps": float(fps),
+        "elapsed_total_s": round(elapsed_total, 2),
+        "num_clips_requested": num_clips_requested,
+        "num_clips_completed": len(valid_j) + len(valid_a),
+        "is_intermediate_checkpoint": bool(is_intermediate),
+        "stopped_due_to_time_limit": bool(stopped_due_to_time_limit),
+        "max_runtime_hours": float(max_runtime_hours),
+        "checkpoint_interval_min": float(checkpoint_interval_min),
+        "checkpoints_flushed": int(checkpoints_flushed),
+        "skipped": skipped,
+        "jigsaws": j_rep,
+        "aixsuture": a_rep,
+        "verdict": verdict,
+        "od1_locked": False,
+        "raw_frames_cached": False,
+        "png_files_written": 0,
+    }
+
+
+def _build_and_flush_checkpoint(
+    *,
+    clip_rows: list[dict[str, Any]],
+    shard_strs: list[str],
+    overlays_mem: dict[str, bytes],
+    out_tar: Path,
+    out_json: Path,
+    rclone_remote: str | None,
+    dry_run: bool,
+    is_intermediate: bool,
+    delete_local_after_verify: bool,
+    report_kwargs: dict[str, Any],
+) -> tuple[dict[str, Any], float]:
+    """Atomically write report JSON + `.tar` archive and upload to Google Drive via rclone."""
+    report = _assemble_gate1a_report(
+        clip_rows=clip_rows,
+        is_intermediate=is_intermediate,
+        **report_kwargs,
+    )
+    shard_paths = [Path(s) for s in shard_strs]
+    bundle_gate1a_tar(shard_paths, out_tar, report, qc_overlays_mem=overlays_mem)
+    tar_mb = out_tar.stat().st_size / (1024 * 1024)
+    report["archive"] = {
+        "path": str(out_tar),
+        "size_mb": round(tar_mb, 3),
+        "num_npz_shards": len(shard_paths),
+        "num_qc_overlays_mem": len(overlays_mem),
+    }
+
+    try:
+        rclone_res = upload_tar_to_drive(
+            out_tar,
+            rclone_remote,
+            delete_local_after_verify=False if is_intermediate else delete_local_after_verify,
+            dry_run=dry_run,
+        )
+    except Exception as exc:
+        if is_intermediate:
+            print(f"[checkpoint] WARNING: rclone upload failed (will retry next interval): {exc}", flush=True)
+            rclone_res = {"uploaded": False, "error": f"{type(exc).__name__}: {exc}"}
+        else:
+            raise
+    report["rclone"] = rclone_res
+    out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    tag = "CHECKPOINT" if is_intermediate else "FINAL"
+    print(
+        f"[{tag}] completed={report['num_clips_completed']}/{report['num_clips_requested']} | "
+        f"archive={out_tar} ({tar_mb:.2f} MB) | rclone_uploaded={rclone_res.get('uploaded', False)}",
+        flush=True,
+    )
+    return report, tar_mb
+
+
 def run_gate1a_qc(
     *,
     jigsaws_dir: Path | None,
     aixsuture_dir: Path | None,
-    tracker_name: str = "sam2_vanilla",
+    tracker_name: str = "sam2_tiny_512",
     prompter: str = "grounding_dino",
     ckpt_path: Path | None = None,
     prompts_json: Path | None = None,
@@ -400,13 +625,15 @@ def run_gate1a_qc(
     out_json: Path = Path("/kaggle/working/noise_floor_report.json"),
     rclone_remote: str | None = None,
     delete_tmp_after_upload: bool = False,
+    max_runtime_hours: float = 11.0,
+    checkpoint_interval_min: float = 60.0,
     snr_threshold: float = DEFAULT_SNR_THRESHOLD,
     survival_threshold: float = SURVIVAL_PASS_THRESHOLD,
     mock_tracker: bool = False,
     dry_run: bool = False,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Execute Dual-Domain Gate 1A tracking QC and stationary noise-floor evaluation."""
+    """Execute Dual-Domain Gate 1A tracking QC with hourly checkpoints & runtime cap."""
     eff_tracker = "mock" if mock_tracker else tracker_name
     eff_prompter = "auto_salience" if mock_tracker else prompter
     tmp_dir = Path(tmp_dir)
@@ -431,6 +658,10 @@ def run_gate1a_qc(
             "prompter": eff_prompter,
             "dry_run": True,
             "od1_locked": False,
+            "max_runtime_hours": float(max_runtime_hours),
+            "checkpoint_interval_min": float(checkpoint_interval_min),
+            "checkpoints_flushed": 0,
+            "stopped_due_to_time_limit": False,
             "message": "Dry run requested with no dataset directories mounted.",
             "rclone": upload_tar_to_drive(out_tar, rclone_remote, dry_run=True),
         }
@@ -443,38 +674,140 @@ def run_gate1a_qc(
     devices = ["cpu"] if eff_tracker == "mock" and (num_gpus is None or num_gpus == 0) else resolve_devices(num_gpus)
     n_workers = min(len(devices), len(clips))
     devices = devices[:n_workers]
-    shards = partition_clips(clips, n_workers)
 
     staged_ckpt = prestage_tracker_weights(eff_tracker, weights_dir, ckpt_path)
     prestage_prompter_weights(eff_prompter, weights_dir)
     print(
         f"Gate 1A QC: {len(clips)} clips | tracker={eff_tracker} | prompter={eff_prompter} | "
-        f"workers={devices} | fps={fps}",
+        f"workers={devices} | fps={fps} | max_h={max_runtime_hours} | ckpt_min={checkpoint_interval_min}",
         flush=True,
     )
+
     t_start = time.monotonic()
-    if n_workers == 1:
-        clip_rows, shard_strs, overlays_mem = _worker_run_clips(
-            devices[0],
-            shards[0],
-            eff_tracker,
-            staged_ckpt,
-            weights_dir,
-            tmp_dir,
-            fps,
-            max_frames,
-            prompts_map,
-            snr_threshold,
-            seed,
-            eff_prompter,
+    deadline_s = float(max_runtime_hours) * 3600.0 if max_runtime_hours > 0 else float("inf")
+    ckpt_interval_s = float(checkpoint_interval_min) * 60.0 if checkpoint_interval_min > 0 else float("inf")
+    last_ckpt_t = t_start
+    checkpoints_flushed = 0
+    completed_since_ckpt = 0
+    stopped_due_to_time_limit = False
+
+    clip_rows: list[dict[str, Any]] = []
+    shard_strs: list[str] = []
+    overlays_mem: dict[str, bytes] = {}
+
+    def _maybe_flush(now_t: float) -> None:
+        nonlocal last_ckpt_t, checkpoints_flushed, completed_since_ckpt
+        if completed_since_ckpt <= 0 or (now_t - last_ckpt_t) < ckpt_interval_s:
+            return
+        checkpoints_flushed += 1
+        _build_and_flush_checkpoint(
+            clip_rows=clip_rows,
+            shard_strs=shard_strs,
+            overlays_mem=overlays_mem,
+            out_tar=out_tar,
+            out_json=out_json,
+            rclone_remote=rclone_remote,
+            dry_run=dry_run,
+            is_intermediate=True,
+            delete_local_after_verify=False,
+            report_kwargs={
+                "eff_tracker": eff_tracker,
+                "eff_prompter": eff_prompter,
+                "devices": devices,
+                "fps": fps,
+                "elapsed_total": now_t - t_start,
+                "num_clips_requested": len(clips),
+                "snr_threshold": snr_threshold,
+                "survival_threshold": survival_threshold,
+                "max_runtime_hours": max_runtime_hours,
+                "checkpoint_interval_min": checkpoint_interval_min,
+                "checkpoints_flushed": checkpoints_flushed,
+                "stopped_due_to_time_limit": stopped_due_to_time_limit,
+            },
         )
+        last_ckpt_t = now_t
+        completed_since_ckpt = 0
+
+    if n_workers == 1:
+        device_str = devices[0]
+        seed_everything(seed)
+        tracker = create_tracker(
+            eff_tracker,
+            device=device_str,
+            ckpt_path=staged_ckpt,
+            weights_dir=weights_dir,
+            prompter_mode=eff_prompter,
+            seed=seed,
+        )
+        compat = tracker.check_compatibility(device_str)
+        if not compat.get("compatible", False):
+            clip_rows.append({"tracker": tracker.name, "device": device_str, "compatibility": compat, "skipped": True})
+        else:
+            for clip in clips:
+                now_t = time.monotonic()
+                if (now_t - t_start) >= deadline_s:
+                    stopped_due_to_time_limit = True
+                    print(
+                        f"[time_limit] Reached max_runtime_hours={max_runtime_hours}; stopping cleanly.",
+                        flush=True,
+                    )
+                    break
+                t0 = time.monotonic()
+                init_prompt = prompts_map.get(clip.clip_id) or prompts_map.get(f"{clip.domain}:{clip.clip_id}")
+                prim = tracker.track_video(
+                    Path(clip.video_path),
+                    fps=fps,
+                    init_prompts=init_prompt,
+                    max_frames=max_frames,
+                    domain=clip.domain,
+                )
+                if prim.get("skipped"):
+                    clip_rows.append({**prim, "domain": clip.domain, "task": clip.task})
+                    continue
+                shard_name = f"{clip.domain}_{clip.clip_id}_{tracker.name}.npz"
+                shard_path = tmp_dir / shard_name
+                save_primitives_npz(shard_path, prim)
+                shard_strs.append(str(shard_path))
+
+                clip_metrics = evaluate_clip_noise_floor(prim, fps=fps, snr_threshold=snr_threshold)
+                clip_metrics["domain"] = clip.domain
+                clip_metrics["task"] = clip.task
+                clip_metrics["tracker"] = tracker.name
+                clip_metrics["device"] = device_str
+                clip_metrics["shard"] = f"primitives/{shard_name}"
+                clip_metrics["init_prompts_source"] = prim.get("init_prompts_source", "auto")
+                clip_rows.append(clip_metrics)
+                for f_idx, jpg_bytes in prim.get("qc_overlays_jpeg", []):
+                    key = f"{clip.domain}_{clip.clip_id}_{tracker.name}_f{f_idx:05d}.jpg"
+                    overlays_mem[key] = jpg_bytes
+                completed_since_ckpt += 1
+                elapsed = time.monotonic() - t0
+                r0_cov = clip_metrics["ring_coverage_14x14_tubelets"]["r0"]["mean_active_patch_fraction"]
+                print(
+                    f"[{device_str}] {clip.domain}/{clip.clip_id} ({tracker.name}) | "
+                    f"frames={clip_metrics['num_frames']} | fps={clip_metrics['fps_measured']:.2f} | "
+                    f"surv={clip_metrics['survival_pct']:.1f}% | r0={r0_cov:.3f} | {elapsed:.1f}s",
+                    flush=True,
+                )
+                _maybe_flush(time.monotonic())
     else:
         ctx = mp.get_context("spawn")
-        with ctx.Pool(processes=n_workers) as pool:
-            args = [
-                (
+        task_q = ctx.Queue()
+        result_q = ctx.Queue()
+        stop_event = ctx.Event()
+        for clip in clips:
+            task_q.put(clip)
+        for _ in range(n_workers):
+            task_q.put(None)
+
+        procs = [
+            ctx.Process(
+                target=_queue_worker_loop,
+                args=(
                     dev,
-                    shard,
+                    task_q,
+                    result_q,
+                    stop_event,
                     eff_tracker,
                     staged_ckpt,
                     weights_dir,
@@ -485,71 +818,83 @@ def run_gate1a_qc(
                     snr_threshold,
                     seed + i,
                     eff_prompter,
-                )
-                for i, (dev, shard) in enumerate(zip(devices, shards))
-            ]
-            nested = pool.starmap(_worker_run_clips, args)
-        clip_rows = [r for part in nested for r in part[0]]
-        shard_strs = [s for part in nested for s in part[1]]
-        overlays_mem = {}
-        for part in nested:
-            overlays_mem.update(part[2])
+                ),
+            )
+            for i, dev in enumerate(devices)
+        ]
+        for p in procs:
+            p.start()
+
+        workers_done = 0
+        try:
+            while workers_done < n_workers:
+                now_t = time.monotonic()
+                if not stopped_due_to_time_limit and (now_t - t_start) >= deadline_s:
+                    stopped_due_to_time_limit = True
+                    stop_event.set()
+                    print(
+                        f"[time_limit] Reached max_runtime_hours={max_runtime_hours}; "
+                        f"signaling workers to stop after current clip.",
+                        flush=True,
+                    )
+                try:
+                    msg = result_q.get(timeout=5.0)
+                except queue.Empty:
+                    _maybe_flush(time.monotonic())
+                    if all(not p.is_alive() for p in procs):
+                        break
+                    continue
+
+                kind = msg[0]
+                if kind == "incompatible":
+                    clip_rows.append(msg[1])
+                    workers_done += 1
+                elif kind == "done":
+                    workers_done += 1
+                elif kind == "clip":
+                    _, c_row, c_shard, c_ovs = msg
+                    clip_rows.append(c_row)
+                    if c_shard is not None:
+                        shard_strs.append(c_shard)
+                        completed_since_ckpt += 1
+                    if c_ovs:
+                        overlays_mem.update(c_ovs)
+                _maybe_flush(time.monotonic())
+        finally:
+            stop_event.set()
+            for p in procs:
+                p.join(timeout=30.0)
 
     elapsed_total = time.monotonic() - t_start
-    valid_j = [r for r in clip_rows if not r.get("skipped") and r.get("domain") == "jigsaws"]
-    valid_a = [r for r in clip_rows if not r.get("skipped") and r.get("domain") == "aixsuture"]
-    skipped = [r for r in clip_rows if r.get("skipped")]
-
-    j_rep = aggregate_domain_report(
-        "jigsaws",
-        valid_j,
-        snr_threshold=snr_threshold,
-        survival_threshold=survival_threshold,
-        target_fps=fps,
-    ) if valid_j else None
-    a_rep = aggregate_domain_report(
-        "aixsuture",
-        valid_a,
-        snr_threshold=snr_threshold,
-        survival_threshold=survival_threshold,
-        target_fps=fps,
-    ) if valid_a else None
-    verdict = compute_dual_domain_verdict(j_rep, a_rep)
-
-    report: dict[str, Any] = {
-        "stage": "gate1a_qc",
-        "tracker": eff_tracker,
-        "prompter": eff_prompter,
-        "devices_used": devices,
-        "target_fps": float(fps),
-        "elapsed_total_s": round(elapsed_total, 2),
-        "num_clips_requested": len(clips),
-        "num_clips_completed": len(valid_j) + len(valid_a),
-        "skipped": skipped,
-        "jigsaws": j_rep,
-        "aixsuture": a_rep,
-        "verdict": verdict,
-        "od1_locked": False,
-        "raw_frames_cached": False,
-        "png_files_written": 0,
-    }
-
-    shard_paths = [Path(s) for s in shard_strs]
-    bundle_gate1a_tar(shard_paths, out_tar, report, qc_overlays_mem=overlays_mem)
-    tar_mb = out_tar.stat().st_size / (1024 * 1024)
-    report["archive"] = {"path": str(out_tar), "size_mb": round(tar_mb, 3), "num_npz_shards": len(shard_paths), "num_qc_overlays_mem": len(overlays_mem)}
-
-    rclone_res = upload_tar_to_drive(
-        out_tar,
-        rclone_remote,
-        delete_local_after_verify=delete_tmp_after_upload,
+    report, tar_mb = _build_and_flush_checkpoint(
+        clip_rows=clip_rows,
+        shard_strs=shard_strs,
+        overlays_mem=overlays_mem,
+        out_tar=out_tar,
+        out_json=out_json,
+        rclone_remote=rclone_remote,
         dry_run=dry_run,
+        is_intermediate=False,
+        delete_local_after_verify=delete_tmp_after_upload,
+        report_kwargs={
+            "eff_tracker": eff_tracker,
+            "eff_prompter": eff_prompter,
+            "devices": devices,
+            "fps": fps,
+            "elapsed_total": elapsed_total,
+            "num_clips_requested": len(clips),
+            "snr_threshold": snr_threshold,
+            "survival_threshold": survival_threshold,
+            "max_runtime_hours": max_runtime_hours,
+            "checkpoint_interval_min": checkpoint_interval_min,
+            "checkpoints_flushed": checkpoints_flushed,
+            "stopped_due_to_time_limit": stopped_due_to_time_limit,
+        },
     )
-    report["rclone"] = rclone_res
-    out_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(
-        f"Gate 1A verdict={verdict['gate1a_verdict']} | archive={out_tar} ({tar_mb:.2f} MB) | "
-        f"report={out_json}",
+        f"Gate 1A verdict={report['verdict']['gate1a_verdict']} | "
+        f"archive={out_tar} ({tar_mb:.2f} MB) | report={out_json} | "
+        f"stopped_due_to_time_limit={stopped_due_to_time_limit}",
         flush=True,
     )
     return report
@@ -559,7 +904,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Dual-Domain Gate 1A tracking QC & noise-floor gate.")
     parser.add_argument("--jigsaws-dir", type=Path, default=None)
     parser.add_argument("--aixsuture-dir", type=Path, default=None)
-    parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_vanilla")
+    parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_tiny_512")
     parser.add_argument("--prompter", choices=PROMPTER_CHOICES, default="grounding_dino")
     parser.add_argument("--ckpt-path", type=Path, default=None)
     parser.add_argument("--prompts-json", type=Path, default=None)
@@ -576,6 +921,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out-json", type=Path, default=Path("/kaggle/working/noise_floor_report.json"))
     parser.add_argument("--rclone-remote", default=None, help="Optional e.g. gdrive:ssa_cache/gate1a")
     parser.add_argument("--delete-tmp-after-upload", action="store_true")
+    parser.add_argument("--max-runtime-hours", type=float, default=11.0)
+    parser.add_argument("--checkpoint-interval-min", type=float, default=60.0)
     parser.add_argument("--mock-tracker", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -604,6 +951,8 @@ def main(argv: list[str] | None = None) -> None:
         out_json=args.out_json,
         rclone_remote=args.rclone_remote,
         delete_tmp_after_upload=args.delete_tmp_after_upload,
+        max_runtime_hours=args.max_runtime_hours,
+        checkpoint_interval_min=args.checkpoint_interval_min,
         mock_tracker=args.mock_tracker,
         dry_run=args.dry_run,
         seed=args.seed,

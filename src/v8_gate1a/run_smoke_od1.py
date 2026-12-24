@@ -78,6 +78,8 @@ def run_smoke_od1(
     out_json: Path = Path("/kaggle/working/noise_floor_report.json"),
     rclone_remote: str | None = None,
     delete_tmp_after_upload: bool = False,
+    max_runtime_hours: float = 11.0,
+    checkpoint_interval_min: float = 60.0,
     mock_tracker: bool = False,
     dry_run: bool = False,
     seed: int = 42,
@@ -157,6 +159,9 @@ def run_smoke_od1(
 
     ckpt_map = ckpt_map or {}
     t_start = time.monotonic()
+    deadline_s = float(max_runtime_hours) * 3600.0 if max_runtime_hours > 0 else float("inf")
+    stopped_due_to_time_limit = False
+    checkpoints_flushed = 0
     comparisons: dict[str, Any] = {}
     shard_paths: list[Path] = []
     overlays_mem: dict[str, bytes] = {}
@@ -165,6 +170,10 @@ def run_smoke_od1(
     first_valid_a: dict[str, Any] | None = None
 
     for t_name in tracker_list:
+        if (time.monotonic() - t_start) >= deadline_s:
+            stopped_due_to_time_limit = True
+            print(f"[smoke_od1] Reached max_runtime_hours={max_runtime_hours}; stopping before {t_name}.", flush=True)
+            break
         eff_name = "mock" if mock_tracker else t_name
         variant_tag = t_name if mock_tracker else None
         try:
@@ -283,6 +292,32 @@ def run_smoke_od1(
             first_valid_j = j_rep
             first_valid_a = a_rep
 
+        if shard_paths and checkpoint_interval_min > 0:
+            checkpoints_flushed += 1
+            ckpt_rep: dict[str, Any] = {
+                "stage": "smoke_od1",
+                "trackers_requested": tracker_list,
+                "prompter": eff_prompter,
+                "device_used": primary_device,
+                "devices_used": worker_devices,
+                "target_fps": float(fps),
+                "elapsed_total_s": round(time.monotonic() - t_start, 2),
+                "num_clips": len(clips),
+                "is_intermediate_checkpoint": True,
+                "checkpoints_flushed": checkpoints_flushed,
+                "stopped_due_to_time_limit": stopped_due_to_time_limit,
+                "comparisons": comparisons,
+                "jigsaws": first_valid_j,
+                "aixsuture": first_valid_a,
+                "verdict": first_valid_verdict,
+                "od1_locked": False,
+            }
+            bundle_gate1a_tar(shard_paths, out_tar, ckpt_rep, qc_overlays_mem=overlays_mem)
+            try:
+                upload_tar_to_drive(out_tar, rclone_remote, delete_local_after_verify=False, dry_run=dry_run)
+            except Exception as exc:
+                print(f"[smoke_od1] WARNING: checkpoint rclone upload failed: {exc}", flush=True)
+
     elapsed_total = time.monotonic() - t_start
     report: dict[str, Any] = {
         "stage": "smoke_od1",
@@ -293,6 +328,11 @@ def run_smoke_od1(
         "target_fps": float(fps),
         "elapsed_total_s": round(elapsed_total, 2),
         "num_clips": len(clips),
+        "is_intermediate_checkpoint": False,
+        "stopped_due_to_time_limit": stopped_due_to_time_limit,
+        "max_runtime_hours": float(max_runtime_hours),
+        "checkpoint_interval_min": float(checkpoint_interval_min),
+        "checkpoints_flushed": checkpoints_flushed,
         "identical_frame0_prompts": shared_prompts,
         "comparisons": comparisons,
         # Top-level summary fields match noise_floor_report.json contract for downstream inspection.
@@ -355,6 +395,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out-json", type=Path, default=Path("/kaggle/working/noise_floor_report.json"))
     parser.add_argument("--rclone-remote", default=None)
     parser.add_argument("--delete-tmp-after-upload", action="store_true")
+    parser.add_argument("--max-runtime-hours", type=float, default=11.0)
+    parser.add_argument("--checkpoint-interval-min", type=float, default=60.0)
     parser.add_argument("--mock-tracker", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -390,6 +432,8 @@ def main(argv: list[str] | None = None) -> None:
         out_json=args.out_json,
         rclone_remote=args.rclone_remote,
         delete_tmp_after_upload=args.delete_tmp_after_upload,
+        max_runtime_hours=args.max_runtime_hours,
+        checkpoint_interval_min=args.checkpoint_interval_min,
         mock_tracker=args.mock_tracker,
         dry_run=args.dry_run,
         seed=args.seed,

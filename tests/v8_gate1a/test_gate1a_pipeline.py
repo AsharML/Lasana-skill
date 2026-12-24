@@ -485,6 +485,84 @@ class TestGate1APipeline(unittest.TestCase):
         self.assertLess(tip_shift, 0.01)
         self.assertLess(tip_shift, 0.15 * centroid_shift)
 
+    def test_periodic_checkpoint_and_runtime_limit(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            j_dir = root / "jigsaws"
+            a_dir = root / "aixsuture"
+            _write_synthetic_video(j_dir / "Suturing" / "video" / "Suturing_B001_capture1.avi", num_frames=60, fps=15.0)
+            _write_synthetic_video(j_dir / "Knot_Tying" / "video" / "Knot_Tying_B001_capture1.avi", num_frames=60, fps=15.0)
+            _write_synthetic_video(a_dir / "Package_01" / "A01.mp4", num_frames=60, fps=15.0)
+            _write_synthetic_video(a_dir / "Package_01" / "A02.mp4", num_frames=60, fps=15.0)
+
+            work_dir = root / "work"
+            tmp_shards = root / "shards"
+            out_tar = work_dir / "gate1a_dual_qc.tar"
+            out_json = work_dir / "noise_floor_report.json"
+
+            # 1. Tiny checkpoint_interval_min triggers intermediate flushes + rclone uploads without deleting local tar.
+            upload_calls: list[dict[str, object]] = []
+
+            def _fake_upload(tar_path: Path, remote: str | None, delete_local_after_verify: bool = False, dry_run: bool = False):
+                upload_calls.append({
+                    "exists": tar_path.is_file(),
+                    "remote": remote,
+                    "delete": delete_local_after_verify,
+                    "dry_run": dry_run,
+                })
+                return {"uploaded": True, "verified": True, "local_deleted": False}
+
+            with patch("src.v8_gate1a.run_gate1a_qc.upload_tar_to_drive", side_effect=_fake_upload):
+                rep = run_gate1a_qc(
+                    jigsaws_dir=j_dir,
+                    aixsuture_dir=a_dir,
+                    n_jigsaws=2,
+                    n_aixsuture=2,
+                    num_gpus=0,
+                    tmp_dir=tmp_shards / "ckpt",
+                    out_tar=out_tar,
+                    out_json=out_json,
+                    rclone_remote="gdrive:ssa_cache/gate1a",
+                    checkpoint_interval_min=1e-6,
+                    max_runtime_hours=11.0,
+                    mock_tracker=True,
+                )
+            self.assertEqual(rep["num_clips_completed"], 4)
+            self.assertFalse(rep["stopped_due_to_time_limit"])
+            self.assertGreaterEqual(rep["checkpoints_flushed"], 1)
+            self.assertGreaterEqual(len(upload_calls), 2)
+            self.assertTrue(all(c["exists"] and c["delete"] is False for c in upload_calls))
+            self.assertTrue(out_tar.is_file())
+
+            # 2. Exceeded max_runtime_hours stops gracefully before completing all clips & still writes tar/report.
+            fake_clock = iter([0.0, 0.0, 0.1, 0.2, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0])
+
+            def _tick() -> float:
+                try:
+                    return next(fake_clock)
+                except StopIteration:
+                    return 99.0
+
+            with patch("src.v8_gate1a.run_gate1a_qc.time.monotonic", side_effect=_tick):
+                rep_lim = run_gate1a_qc(
+                    jigsaws_dir=j_dir,
+                    aixsuture_dir=a_dir,
+                    n_jigsaws=2,
+                    n_aixsuture=2,
+                    num_gpus=0,
+                    tmp_dir=tmp_shards / "lim",
+                    out_tar=work_dir / "lim.tar",
+                    out_json=work_dir / "lim.json",
+                    max_runtime_hours=1.0 / 3600.0,  # 1 second limit
+                    checkpoint_interval_min=60.0,
+                    mock_tracker=True,
+                )
+            self.assertTrue(rep_lim["stopped_due_to_time_limit"])
+            self.assertLess(rep_lim["num_clips_completed"], 4)
+            self.assertGreaterEqual(rep_lim["num_clips_completed"], 1)
+            self.assertTrue((work_dir / "lim.tar").is_file())
+            self.assertTrue((work_dir / "lim.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

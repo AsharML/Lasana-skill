@@ -22,7 +22,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stage", choices=("smoke_od1", "gate1a_qc", "both"), default="gate1a_qc")
     parser.add_argument("--jigsaws-dir", type=Path, default=None)
     parser.add_argument("--aixsuture-dir", type=Path, default=None)
-    parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_vanilla")
+    parser.add_argument("--tracker", choices=sorted(TRACKER_REGISTRY), default="sam2_tiny_512")
     parser.add_argument("--trackers", nargs="+", default=["sam2_vanilla", "sam2_tiny_512"])
     parser.add_argument("--prompter", choices=PROMPTER_CHOICES, default="grounding_dino")
     parser.add_argument("--ckpt-path", type=Path, default=None)
@@ -45,8 +45,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--tmp-dir", type=Path, default=Path("/tmp/gate1a_shards"))
     parser.add_argument("--weights-dir", type=Path, default=Path("/tmp/gate1a_weights"))
     parser.add_argument("--work-dir", type=Path, default=Path("/kaggle/working"))
-    parser.add_argument("--rclone-remote", default=None, help="Optional e.g. gdrive:ssa_cache/gate1a")
+    parser.add_argument(
+        "--rclone-remote",
+        default="gdrive:ssa_cache/gate1a",
+        help="Default gdrive:ssa_cache/gate1a; pass empty string to disable Drive upload.",
+    )
     parser.add_argument("--delete-tmp-after-upload", action="store_true")
+    parser.add_argument("--max-runtime-hours", type=float, default=11.0)
+    parser.add_argument("--checkpoint-interval-min", type=float, default=60.0)
     parser.add_argument("--mock-tracker", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -57,8 +63,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     work_dir = Path(args.work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
+    rclone_remote = args.rclone_remote.strip() if args.rclone_remote else None
+    if rclone_remote and rclone_remote.lower() == "none":
+        rclone_remote = None
 
-    if args.rclone_remote and not args.dry_run:
+    if rclone_remote and not args.dry_run:
         rclone_bin = ensure_rclone_installed(dry_run=False)
         print(f"[rclone] Ready: {rclone_bin}", flush=True)
 
@@ -92,8 +101,10 @@ def main(argv: list[str] | None = None) -> None:
             weights_dir=args.weights_dir,
             out_tar=out_tar,
             out_json=out_json,
-            rclone_remote=args.rclone_remote,
+            rclone_remote=rclone_remote,
             delete_tmp_after_upload=args.delete_tmp_after_upload,
+            max_runtime_hours=args.max_runtime_hours,
+            checkpoint_interval_min=args.checkpoint_interval_min,
             mock_tracker=args.mock_tracker,
             dry_run=args.dry_run,
             seed=args.seed,
@@ -118,8 +129,10 @@ def main(argv: list[str] | None = None) -> None:
             weights_dir=args.weights_dir,
             out_tar=work_dir / "gate1a_dual_qc.tar",
             out_json=work_dir / "noise_floor_report.json",
-            rclone_remote=args.rclone_remote,
+            rclone_remote=rclone_remote,
             delete_tmp_after_upload=args.delete_tmp_after_upload,
+            max_runtime_hours=args.max_runtime_hours,
+            checkpoint_interval_min=args.checkpoint_interval_min,
             mock_tracker=args.mock_tracker,
             dry_run=args.dry_run,
             seed=args.seed,
