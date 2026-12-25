@@ -7,10 +7,12 @@ from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
+from scripts.gate1b.run_gate1b_kaggle import parse_args
 from src.v8_gate1b import JIGSAWS_ALL_TARGETS
 from src.v8_gate1b.dvrk_oracle import (
     CONCEPT_NAMES,
@@ -19,9 +21,12 @@ from src.v8_gate1b.dvrk_oracle import (
     extract_trial_physical_concepts,
 )
 from src.v8_gate1b.extract_jigsaws_pass2 import (
+    _flush_stage_checkpoint,
+    discover_primitives_source,
     pool_tubelet_tokens,
     run_jigsaws_pass2_pooling,
     run_jigsaws_tracking,
+    unpack_primitives_source,
 )
 from src.v8_gate1b.jigsaws_io import (
     discover_jigsaws_trials,
@@ -241,6 +246,82 @@ class TestGate1BPipeline(unittest.TestCase):
             # Zero PNG/JPG files written anywhere on disk.
             imgs = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg"}]
             self.assertEqual(imgs, [])
+
+    def test_unpack_and_discover_primitives_sources(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Tar archive with shards/<trial_id>.npz layout
+            src_dir = root / "src_shards"
+            src_dir.mkdir()
+            s1 = src_dir / "Suturing_B001.npz"
+            s2 = src_dir / "Suturing_C001.npz"
+            np.savez(s1, a=np.array([1], dtype=np.int32))
+            np.savez(s2, a=np.array([2], dtype=np.int32))
+
+            input_root = root / "kaggle_input"
+            tar_path = input_root / "prev_run" / "jigsaws_103_primitives.tar"
+            tar_path.parent.mkdir(parents=True)
+            with tarfile.open(tar_path, "w") as tar:
+                tar.add(s1, arcname="shards/Suturing_B001.npz")
+                tar.add(s2, arcname="shards/Suturing_C001.npz")
+
+            found_tar = discover_primitives_source(root / "empty_work", search_roots=(input_root,))
+            self.assertEqual(found_tar, tar_path)
+
+            dest_tar = root / "dest_tar"
+            self.assertEqual(unpack_primitives_source(tar_path, dest_tar), 2)
+            self.assertTrue((dest_tar / "Suturing_B001.npz").is_file())
+            self.assertTrue((dest_tar / "Suturing_C001.npz").is_file())
+
+            # 2) Extracted directory with manifest.json + shards/*.npz
+            extracted_root = root / "kaggle_input_extracted"
+            ext_ds = extracted_root / "jigsaws_prim_ds"
+            (ext_ds / "shards").mkdir(parents=True)
+            (ext_ds / "manifest.json").write_text("{}", encoding="utf-8")
+            np.savez(ext_ds / "shards" / "Knot_Tying_D001.npz", a=np.array([3], dtype=np.int32))
+
+            found_dir = discover_primitives_source(root / "empty_work", search_roots=(extracted_root,))
+            self.assertEqual(found_dir, ext_ds)
+
+            dest_ext = root / "dest_ext"
+            self.assertEqual(unpack_primitives_source(ext_ds, dest_ext), 1)
+            self.assertTrue((dest_ext / "Knot_Tying_D001.npz").is_file())
+
+            # 3) Flat directory containing *.npz directly
+            flat_dir = root / "flat_prims"
+            flat_dir.mkdir()
+            np.savez(flat_dir / "Needle_Passing_E001.npz", a=np.array([4], dtype=np.int32))
+            dest_flat = root / "dest_flat"
+            self.assertEqual(unpack_primitives_source(flat_dir, dest_flat), 1)
+            self.assertTrue((dest_flat / "Needle_Passing_E001.npz").is_file())
+
+    def test_flush_stage_checkpoint_nonfatal_on_missing_rclone_conf(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shard = root / "Suturing_B001.npz"
+            np.savez(shard, a=np.array([1], dtype=np.int32))
+            out_tar = root / "jigsaws_103_primitives.tar"
+
+            with patch(
+                "src.v8_gate1b.extract_jigsaws_pass2.upload_tar_to_drive",
+                side_effect=RuntimeError("RCLONE_CONF secret not found in Kaggle Secrets or environment."),
+            ):
+                rc = _flush_stage_checkpoint(
+                    [shard],
+                    out_tar,
+                    {"stage": "gate1b_track", "num_trials_completed": 1},
+                    "gdrive:ssa_cache/gate1b",
+                    is_intermediate=False,
+                    dry_run=False,
+                )
+            self.assertFalse(rc["uploaded"])
+            self.assertIn("RCLONE_CONF", rc["error"])
+            self.assertTrue(out_tar.is_file())
+
+    def test_parse_args_pass2_louo_and_prim_tar(self) -> None:
+        ns = parse_args(["--stage", "pass2_louo", "--jigsaws-dir", "x", "--prim-tar", "auto"])
+        self.assertEqual(ns.stage, "pass2_louo")
+        self.assertEqual(ns.prim_tar, "auto")
 
 
 if __name__ == "__main__":

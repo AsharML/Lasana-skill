@@ -24,6 +24,7 @@ import multiprocessing as mp
 import os
 from pathlib import Path
 import queue
+import shutil
 import tarfile
 from tempfile import NamedTemporaryFile
 import time
@@ -151,6 +152,89 @@ def _bundle_shards_tar(shard_paths: list[Path], out_tar: Path, manifest: dict[st
     return out_tar
 
 
+def unpack_primitives_source(source: Path, dest_dir: Path) -> int:
+    """Hydrate primitive ``.npz`` shards from a ``.tar`` archive or directory into ``dest_dir``.
+
+    Flattens archive members like ``shards/<trial_id>.npz`` or directory files under
+    ``shards/*.npz`` / ``*.npz`` into ``dest_dir/<trial_id>.npz`` using basename-only paths
+    (no path traversal) and skips files that already exist in ``dest_dir``.
+    Returns the number of ``.npz`` shard files present in ``dest_dir`` from ``source``.
+    """
+    src = Path(source)
+    dest = Path(dest_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    if not src.exists():
+        raise FileNotFoundError(f"Primitives source not found: {src}")
+
+    hydrated = 0
+    if src.is_file():
+        with tarfile.open(src, "r:*") as tar:
+            for member in tar.getmembers():
+                if not member.isfile():
+                    continue
+                name = Path(member.name).name
+                if not name.endswith(".npz"):
+                    continue
+                target = dest / name
+                if target.is_file():
+                    hydrated += 1
+                    continue
+                extracted = tar.extractfile(member)
+                if extracted is None:
+                    continue
+                with NamedTemporaryFile(dir=dest, suffix=".tmp.npz", delete=False) as tf:
+                    tmp_path = Path(tf.name)
+                    shutil.copyfileobj(extracted, tf)
+                os.replace(tmp_path, target)
+                hydrated += 1
+    elif src.is_dir():
+        candidates = sorted(src.glob("shards/*.npz")) + sorted(src.glob("*.npz"))
+        seen: set[str] = set()
+        for fp in candidates:
+            if not fp.is_file() or fp.name in seen:
+                continue
+            seen.add(fp.name)
+            target = dest / fp.name
+            if not target.is_file():
+                shutil.copy2(fp, target)
+            hydrated += 1
+    else:
+        raise ValueError(f"Unsupported primitives source: {src}")
+    return hydrated
+
+
+def discover_primitives_source(
+    work_dir: Path,
+    search_roots: tuple[Path, ...] = (Path("/kaggle/input"),),
+) -> Path | None:
+    """Locate ``jigsaws_103_primitives.tar`` or an extracted primitives folder."""
+    local_tar = Path(work_dir) / "jigsaws_103_primitives.tar"
+    if local_tar.is_file():
+        return local_tar
+
+    existing_roots = [Path(r) for r in search_roots if Path(r).is_dir()]
+    for root in existing_roots:
+        for match in sorted(root.rglob("jigsaws_103_primitives.tar")):
+            if match.is_file():
+                return match
+
+    for root in existing_roots:
+        for manifest_path in sorted(root.rglob("manifest.json")):
+            shards_dir = manifest_path.parent / "shards"
+            if shards_dir.is_dir() and any(shards_dir.glob("*.npz")):
+                return manifest_path.parent
+
+    for root in existing_roots:
+        for d in sorted(root.rglob("*")):
+            if not d.is_dir():
+                continue
+            low = d.name.lower()
+            if "jigsaws" in low and "primitives" in low:
+                if any(d.glob("*.npz")) or ((d / "shards").is_dir() and any((d / "shards").glob("*.npz"))):
+                    return d
+    return None
+
+
 def _flush_stage_checkpoint(
     shard_paths: list[Path],
     out_tar: Path,
@@ -162,15 +246,16 @@ def _flush_stage_checkpoint(
 ) -> dict[str, Any]:
     _bundle_shards_tar(shard_paths, out_tar, manifest)
     tar_mb = out_tar.stat().st_size / (1024 * 1024)
+    tag = "CHECKPOINT" if is_intermediate else "FINAL"
     try:
         rc = upload_tar_to_drive(out_tar, rclone_remote, delete_local_after_verify=False, dry_run=dry_run)
     except Exception as exc:
-        if is_intermediate:
-            print(f"[gate1b:ckpt] WARNING: rclone upload failed: {exc}", flush=True)
-            rc = {"uploaded": False, "error": f"{type(exc).__name__}: {exc}"}
-        else:
-            raise
-    tag = "CHECKPOINT" if is_intermediate else "FINAL"
+        print(
+            f"[gate1b:{tag}] WARNING: rclone upload failed (local tar preserved at {out_tar}): "
+            f"{type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        rc = {"uploaded": False, "error": f"{type(exc).__name__}: {exc}"}
     print(f"[gate1b:{tag}] shards={len(shard_paths)} | tar={out_tar.name} ({tar_mb:.2f} MB) | uploaded={rc.get('uploaded', False)}", flush=True)
     return rc
 
@@ -658,7 +743,9 @@ def run_jigsaws_pass2_pooling(
 
 
 __all__ = [
+    "discover_primitives_source",
     "pool_tubelet_tokens",
     "run_jigsaws_tracking",
     "run_jigsaws_pass2_pooling",
+    "unpack_primitives_source",
 ]
