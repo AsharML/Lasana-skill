@@ -1,0 +1,2397 @@
+{
+  "stage": "gate1a_qc",
+  "tracker": "sam2_tiny_512",
+  "prompter": "grounding_dino",
+  "devices_used": [
+    "cuda:0",
+    "cuda:1"
+  ],
+  "target_fps": 15.0,
+  "elapsed_total_s": 3517.31,
+  "num_clips_requested": 30,
+  "num_clips_completed": 30,
+  "is_intermediate_checkpoint": false,
+  "stopped_due_to_time_limit": false,
+  "max_runtime_hours": 11.0,
+  "checkpoint_interval_min": 60.0,
+  "checkpoints_flushed": 0,
+  "skipped": [],
+  "jigsaws": {
+    "domain": "jigsaws",
+    "num_clips": 15,
+    "mean_t4_fps": 13.682,
+    "projected_full_dataset": {
+      "dataset_clips": 103,
+      "assumed_avg_duration_s": 90.38,
+      "target_fps": 15.0,
+      "projected_hours_1gpu": 2.83,
+      "projected_hours_2gpu": 1.42
+    },
+    "survival_rate": 1.0,
+    "survival_pct": 100.0,
+    "survival_pass_target_pct": 80.0,
+    "flood_rejected_rate": 0.0,
+    "teleport_rate": 0.001439,
+    "lr_swap_rate": 0.0,
+    "id_swap_or_jump_rate": 0.001439,
+    "ring_coverage_14x14_tubelets": {
+      "r0": {
+        "mean_active_patch_fraction": 0.21441,
+        "empty_global_fallback_rate": 0.0
+      },
+      "r1": {
+        "mean_active_patch_fraction": 0.37861,
+        "empty_global_fallback_rate": 0.0
+      },
+      "r2": {
+        "mean_active_patch_fraction": 0.53558,
+        "empty_global_fallback_rate": 0.0
+      }
+    },
+    "snr_raw_median": {
+      "velocity": 22.9249,
+      "jerk": 14.5918,
+      "bandpower_3_6hz": 64.5483
+    },
+    "snr_smoothed_median": {
+      "velocity": 42.5544,
+      "jerk": 18.4717,
+      "bandpower_3_6hz": 47.2278
+    },
+    "snr_smoothed_tip_median": {
+      "velocity": 177.4811,
+      "jerk": 42.4069,
+      "bandpower_3_6hz": 42.1459
+    },
+    "snr_threshold": 2.0,
+    "admissibility": {
+      "admit_velocity": true,
+      "admit_jerk": true,
+      "admit_bandpower_3_6hz": true,
+      "admit_bimanual_lr": true,
+      "admit_peritool_ring": true
+    },
+    "status": "PASS",
+    "clips": [
+      {
+        "video_id": "Knot_Tying_C005_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 38.5,
+        "num_frames": 577,
+        "fps_measured": 10.843,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 1152.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.23637,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.44007,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.5997,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.30277,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.49458,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.64589,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 32.0612,
+          "jerk": 20.629,
+          "bandpower_3_6hz": 2.0492
+        },
+        "snr_smoothed": {
+          "velocity": 58.9441,
+          "jerk": 17.9342,
+          "bandpower_3_6hz": 6.2362
+        },
+        "snr_smoothed_tip": {
+          "velocity": 10368625.1877,
+          "jerk": 757803353.607,
+          "bandpower_3_6hz": 3500.807
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0021,
+          "smoothed": 0.0001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Knot_Tying",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Knot_Tying_C005_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Knot_Tying_B001_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 58.3,
+        "num_frames": 874,
+        "fps_measured": 11.8,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.000573,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.000573,
+          "transitions_checked": 1746.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.13945,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.27602,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.41504,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.17675,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.31195,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.44196,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 21.0826,
+          "jerk": 11.4271,
+          "bandpower_3_6hz": 117.6719
+        },
+        "snr_smoothed": {
+          "velocity": 40.7575,
+          "jerk": 18.4717,
+          "bandpower_3_6hz": 102.555
+        },
+        "snr_smoothed_tip": {
+          "velocity": 177.4811,
+          "jerk": 42.4069,
+          "bandpower_3_6hz": 169.6673
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0055,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Knot_Tying",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Knot_Tying_B001_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Knot_Tying_D002_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 41.533,
+        "num_frames": 622,
+        "fps_measured": 14.736,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.007333,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.007333,
+          "transitions_checked": 1091.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.14639,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.29403,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.43866,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.20115,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.34056,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.47793,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 46.2343,
+          "jerk": 25.6095,
+          "bandpower_3_6hz": 70.9298
+        },
+        "snr_smoothed": {
+          "velocity": 80.069,
+          "jerk": 24.9934,
+          "bandpower_3_6hz": 47.2278
+        },
+        "snr_smoothed_tip": {
+          "velocity": 63.3643,
+          "jerk": 22.3519,
+          "bandpower_3_6hz": 13.9641
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0118,
+          "smoothed": 0.0006
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Knot_Tying",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Knot_Tying_D002_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Knot_Tying_H004_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 75.167,
+        "num_frames": 1127,
+        "fps_measured": 13.959,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.005784,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.005784,
+          "transitions_checked": 1729.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.10471,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.2035,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.32368,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.14087,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.26609,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.4166,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 82.5171,
+          "jerk": 61.7425,
+          "bandpower_3_6hz": 10585.8432
+        },
+        "snr_smoothed": {
+          "velocity": 231.0043,
+          "jerk": 121.7933,
+          "bandpower_3_6hz": 5650.7819
+        },
+        "snr_smoothed_tip": {
+          "velocity": 4324436.369,
+          "jerk": 374105214.9026,
+          "bandpower_3_6hz": 152.8662
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0028,
+          "smoothed": 0.0003
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Knot_Tying",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Knot_Tying_H004_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Knot_Tying_I002_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 81.067,
+        "num_frames": 1215,
+        "fps_measured": 13.898,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 2428.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.16968,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.33642,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.49479,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.2486,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.4273,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.56327,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 14.6122,
+          "jerk": 6.3483,
+          "bandpower_3_6hz": 45.0334
+        },
+        "snr_smoothed": {
+          "velocity": 24.4673,
+          "jerk": 9.4588,
+          "bandpower_3_6hz": 31.4301
+        },
+        "snr_smoothed_tip": {
+          "velocity": 33.0552,
+          "jerk": 10.5618,
+          "bandpower_3_6hz": 42.1459
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0019,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Knot_Tying",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Knot_Tying_I002_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Needle_Passing_D004_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 90.5,
+        "num_frames": 1357,
+        "fps_measured": 13.862,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 2712.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.21295,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.39072,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.55654,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.26878,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.45223,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.61236,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 23.8046,
+          "jerk": 18.3062,
+          "bandpower_3_6hz": 289.0967
+        },
+        "snr_smoothed": {
+          "velocity": 75.9981,
+          "jerk": 35.5183,
+          "bandpower_3_6hz": 293.1868
+        },
+        "snr_smoothed_tip": {
+          "velocity": 8199047.1118,
+          "jerk": 111.6389,
+          "bandpower_3_6hz": 195.4633
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.003,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Needle_Passing",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Needle_Passing_D004_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Needle_Passing_D001_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 155.2,
+        "num_frames": 2327,
+        "fps_measured": 13.392,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 4652.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.28895,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.4868,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.66253,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.3319,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.5246,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.69744,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 21.2204,
+          "jerk": 12.2858,
+          "bandpower_3_6hz": 313.7653
+        },
+        "snr_smoothed": {
+          "velocity": 54.7679,
+          "jerk": 26.5173,
+          "bandpower_3_6hz": 291.7432
+        },
+        "snr_smoothed_tip": {
+          "velocity": 58.2674,
+          "jerk": 21.8169,
+          "bandpower_3_6hz": 182.7943
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0018,
+          "smoothed": 0.0001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Needle_Passing",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Needle_Passing_D001_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Needle_Passing_D005_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 71.0,
+        "num_frames": 1064,
+        "fps_measured": 14.122,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 2126.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.1884,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.39485,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.59758,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.24203,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.45002,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.64581,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 22.2433,
+          "jerk": 13.5695,
+          "bandpower_3_6hz": 44.8742
+        },
+        "snr_smoothed": {
+          "velocity": 42.5544,
+          "jerk": 21.1156,
+          "bandpower_3_6hz": 33.3038
+        },
+        "snr_smoothed_tip": {
+          "velocity": 37.0379,
+          "jerk": 13.1617,
+          "bandpower_3_6hz": 13.602
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0003,
+          "smoothed": 0.0
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Needle_Passing",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Needle_Passing_D005_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Needle_Passing_E003_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 114.3,
+        "num_frames": 1714,
+        "fps_measured": 14.047,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.000292,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.000292,
+          "transitions_checked": 3426.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.07985,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.20391,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.32688,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.09503,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.22221,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.34603,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 22.9249,
+          "jerk": 14.8173,
+          "bandpower_3_6hz": 19.3013
+        },
+        "snr_smoothed": {
+          "velocity": 34.8818,
+          "jerk": 11.9829,
+          "bandpower_3_6hz": 24.8974
+        },
+        "snr_smoothed_tip": {
+          "velocity": 1110997.2508,
+          "jerk": 88779147.1788,
+          "bandpower_3_6hz": 18.7049
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0019,
+          "smoothed": 0.0
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Needle_Passing",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Needle_Passing_E003_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Needle_Passing_I003_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 159.2,
+        "num_frames": 2387,
+        "fps_measured": 14.679,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 4772.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.16331,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.33469,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.54637,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.17176,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.34744,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.56327,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 16.9843,
+          "jerk": 14.5918,
+          "bandpower_3_6hz": 54.5266
+        },
+        "snr_smoothed": {
+          "velocity": 27.2551,
+          "jerk": 14.8543,
+          "bandpower_3_6hz": 90.1181
+        },
+        "snr_smoothed_tip": {
+          "velocity": 592917.5158,
+          "jerk": 50467716.5765,
+          "bandpower_3_6hz": 23.0818
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0001,
+          "smoothed": 0.0
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Needle_Passing",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Needle_Passing_I003_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Suturing_B004_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 109.133,
+        "num_frames": 1636,
+        "fps_measured": 13.874,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 3270.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.1307,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.28714,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.47818,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.15914,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.32408,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.51918,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 22.7426,
+          "jerk": 13.1055,
+          "bandpower_3_6hz": 64.5483
+        },
+        "snr_smoothed": {
+          "velocity": 34.9556,
+          "jerk": 17.3615,
+          "bandpower_3_6hz": 254.3791
+        },
+        "snr_smoothed_tip": {
+          "velocity": 53.2268,
+          "jerk": 14.682,
+          "bandpower_3_6hz": 45.4677
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0003,
+          "smoothed": 0.0
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Suturing",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Suturing_B004_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Suturing_D001_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 93.867,
+        "num_frames": 1407,
+        "fps_measured": 14.171,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.002954,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.002954,
+          "transitions_checked": 2708.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.16576,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.32426,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.47758,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.24768,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.41245,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.56378,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 119.6506,
+          "jerk": 73.5322,
+          "bandpower_3_6hz": 218.9483
+        },
+        "snr_smoothed": {
+          "velocity": 167.8859,
+          "jerk": 71.2546,
+          "bandpower_3_6hz": 335.7874
+        },
+        "snr_smoothed_tip": {
+          "velocity": 628.6181,
+          "jerk": 47.7642,
+          "bandpower_3_6hz": 39.2606
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0015,
+          "smoothed": 0.0001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Suturing",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Suturing_D001_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Suturing_D002_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 73.967,
+        "num_frames": 1109,
+        "fps_measured": 13.928,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 2216.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.05243,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.15772,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.2927,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.06675,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.17666,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.3164,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 2405218.8305,
+          "jerk": 26.2274,
+          "bandpower_3_6hz": 64.92
+        },
+        "snr_smoothed": {
+          "velocity": 66.1903,
+          "jerk": 24.0653,
+          "bandpower_3_6hz": 39.5861
+        },
+        "snr_smoothed_tip": {
+          "velocity": 3574311.7492,
+          "jerk": 245610376.1089,
+          "bandpower_3_6hz": 137.6363
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0012,
+          "smoothed": 0.0001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Suturing",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Suturing_D002_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Suturing_F004_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 79.267,
+        "num_frames": 1188,
+        "fps_measured": 14.23,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.004655,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.004655,
+          "transitions_checked": 2363.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.17179,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.34986,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.50357,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.26729,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.44742,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.57667,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 12.8919,
+          "jerk": 10.438,
+          "bandpower_3_6hz": 2.5551
+        },
+        "snr_smoothed": {
+          "velocity": 17.4607,
+          "jerk": 11.1517,
+          "bandpower_3_6hz": 1.7951
+        },
+        "snr_smoothed_tip": {
+          "velocity": 33.7935,
+          "jerk": 17.8111,
+          "bandpower_3_6hz": 3.9452
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0051,
+          "smoothed": 0.0004
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Suturing",
+        "device": "cuda:0",
+        "shard": "primitives/jigsaws_Suturing_F004_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Suturing_H005_capture1",
+        "tracker": "sam2_tiny_512",
+        "decoder": "decord",
+        "duration_s": 114.7,
+        "num_frames": 1720,
+        "fps_measured": 13.695,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.0,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.0,
+          "transitions_checked": 3357.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.20186,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.38804,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.56334,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.29565,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.48151,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.64709,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 23.4951,
+          "jerk": 13.8433,
+          "bandpower_3_6hz": 4.1157
+        },
+        "snr_smoothed": {
+          "velocity": 27.5491,
+          "jerk": 11.469,
+          "bandpower_3_6hz": 4.7329
+        },
+        "snr_smoothed_tip": {
+          "velocity": 26.6917,
+          "jerk": 11.8349,
+          "bandpower_3_6hz": 4.1112
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0033,
+          "smoothed": 0.0006
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "jigsaws",
+        "task": "Suturing",
+        "device": "cuda:1",
+        "shard": "primitives/jigsaws_Suturing_H005_capture1_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      }
+    ]
+  },
+  "aixsuture": {
+    "domain": "aixsuture",
+    "num_clips": 15,
+    "mean_t4_fps": 12.886,
+    "projected_full_dataset": {
+      "dataset_clips": 314,
+      "assumed_avg_duration_s": 304.36,
+      "target_fps": 15.0,
+      "projected_hours_1gpu": 30.9,
+      "projected_hours_2gpu": 15.45
+    },
+    "survival_rate": 0.99397,
+    "survival_pct": 99.4,
+    "survival_pass_target_pct": 80.0,
+    "flood_rejected_rate": 0.00371,
+    "teleport_rate": 0.003627,
+    "lr_swap_rate": 0.00961,
+    "id_swap_or_jump_rate": 0.011205,
+    "ring_coverage_14x14_tubelets": {
+      "r0": {
+        "mean_active_patch_fraction": 0.19911,
+        "empty_global_fallback_rate": 0.00526
+      },
+      "r1": {
+        "mean_active_patch_fraction": 0.37885,
+        "empty_global_fallback_rate": 0.00526
+      },
+      "r2": {
+        "mean_active_patch_fraction": 0.5452,
+        "empty_global_fallback_rate": 0.00526
+      }
+    },
+    "snr_raw_median": {
+      "velocity": 23.551,
+      "jerk": 14.4202,
+      "bandpower_3_6hz": 103.2254
+    },
+    "snr_smoothed_median": {
+      "velocity": 85.8578,
+      "jerk": 28.984,
+      "bandpower_3_6hz": 91.2924
+    },
+    "snr_smoothed_tip_median": {
+      "velocity": 2306296.2042,
+      "jerk": 121.5124,
+      "bandpower_3_6hz": 293.9247
+    },
+    "snr_threshold": 2.0,
+    "admissibility": {
+      "admit_velocity": true,
+      "admit_jerk": true,
+      "admit_bandpower_3_6hz": true,
+      "admit_bimanual_lr": true,
+      "admit_peritool_ring": true
+    },
+    "status": "PASS",
+    "clips": [
+      {
+        "video_id": "C16G",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 305.238,
+        "num_frames": 4578,
+        "fps_measured": 13.049,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.000893,
+          "lr_swap_rate": 0.000457,
+          "id_swap_or_jump_rate": 0.000893,
+          "transitions_checked": 8954.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.2408,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.43565,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.60767,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.27212,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.46758,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.63598,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 19.963,
+          "jerk": 11.6683,
+          "bandpower_3_6hz": 144.3176
+        },
+        "snr_smoothed": {
+          "velocity": 69.4835,
+          "jerk": 25.1047,
+          "bandpower_3_6hz": 149.8263
+        },
+        "snr_smoothed_tip": {
+          "velocity": 10801402.7918,
+          "jerk": 308.108,
+          "bandpower_3_6hz": 334.3229
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0024,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_C16G_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "E39Z",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 304.738,
+        "num_frames": 4571,
+        "fps_measured": 12.812,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.005328,
+          "lr_swap_rate": 0.000941,
+          "id_swap_or_jump_rate": 0.005328,
+          "transitions_checked": 8821.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.12263,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.30665,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.48323,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.18703,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.37898,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.55916,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 28.8009,
+          "jerk": 18.8101,
+          "bandpower_3_6hz": 90.3828
+        },
+        "snr_smoothed": {
+          "velocity": 146.8752,
+          "jerk": 50.7142,
+          "bandpower_3_6hz": 69.3128
+        },
+        "snr_smoothed_tip": {
+          "velocity": 269.9751,
+          "jerk": 75.028,
+          "bandpower_3_6hz": 644.8388
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0091,
+          "smoothed": 0.001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_E39Z_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "G61O",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 303.537,
+        "num_frames": 4553,
+        "fps_measured": 13.08,
+        "survival_rate": 0.99671,
+        "survival_pct": 99.67,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.006678,
+          "lr_swap_rate": 0.001124,
+          "id_swap_or_jump_rate": 0.006678,
+          "transitions_checked": 8985.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.11463,
+            "empty_global_fallback_rate": 0.00351
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.29709,
+            "empty_global_fallback_rate": 0.00351
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.47009,
+            "empty_global_fallback_rate": 0.00351
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.18974,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.3948,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.5777,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 24.1621,
+          "jerk": 14.3417,
+          "bandpower_3_6hz": 55.4173
+        },
+        "snr_smoothed": {
+          "velocity": 94.6744,
+          "jerk": 28.984,
+          "bandpower_3_6hz": 45.7466
+        },
+        "snr_smoothed_tip": {
+          "velocity": 602.6307,
+          "jerk": 121.5124,
+          "bandpower_3_6hz": 138.4336
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0079,
+          "smoothed": 0.0008
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_G61O_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "K53Y",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 302.369,
+        "num_frames": 4535,
+        "fps_measured": 12.685,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.001662,
+          "lr_swap_rate": 0.000223,
+          "id_swap_or_jump_rate": 0.001662,
+          "transitions_checked": 9023.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.10719,
+            "empty_global_fallback_rate": 0.00265
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.3061,
+            "empty_global_fallback_rate": 0.00265
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.49339,
+            "empty_global_fallback_rate": 0.00265
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.14884,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.35573,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.53677,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 21.2526,
+          "jerk": 15.6581,
+          "bandpower_3_6hz": 690.9413
+        },
+        "snr_smoothed": {
+          "velocity": 102.41,
+          "jerk": 37.5268,
+          "bandpower_3_6hz": 638.0004
+        },
+        "snr_smoothed_tip": {
+          "velocity": 8796284.4529,
+          "jerk": 863776703.1563,
+          "bandpower_3_6hz": 4993.6117
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0039,
+          "smoothed": 0.0003
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_K53Y_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "N83O",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 304.437,
+        "num_frames": 4566,
+        "fps_measured": 12.935,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.001212,
+          "lr_swap_rate": 0.000443,
+          "id_swap_or_jump_rate": 0.001212,
+          "transitions_checked": 9077.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.2339,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.42618,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.61631,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.27642,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.46534,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.6473,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 24.4178,
+          "jerk": 14.4202,
+          "bandpower_3_6hz": 103.2254
+        },
+        "snr_smoothed": {
+          "velocity": 76.8338,
+          "jerk": 26.906,
+          "bandpower_3_6hz": 91.2924
+        },
+        "snr_smoothed_tip": {
+          "velocity": 17429993.5994,
+          "jerk": 1272744387.9503,
+          "bandpower_3_6hz": 576.2979
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0023,
+          "smoothed": 0.0003
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_N83O_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "O72H",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 305.372,
+        "num_frames": 4580,
+        "fps_measured": 12.905,
+        "survival_rate": 0.94279,
+        "survival_pct": 94.28,
+        "flood_rejected_rate": 0.04159,
+        "id_swap": {
+          "teleport_rate": 0.009916,
+          "lr_swap_rate": 0.014962,
+          "id_swap_or_jump_rate": 0.014962,
+          "transitions_checked": 8370.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.07094,
+            "empty_global_fallback_rate": 0.15873
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.15769,
+            "empty_global_fallback_rate": 0.15873
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.24351,
+            "empty_global_fallback_rate": 0.15873
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.13596,
+            "empty_global_fallback_rate": 0.06579
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.23964,
+            "empty_global_fallback_rate": 0.06579
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.33903,
+            "empty_global_fallback_rate": 0.06579
+          }
+        },
+        "snr_raw": {
+          "velocity": 75.2056,
+          "jerk": 48.0961,
+          "bandpower_3_6hz": 1586.9464
+        },
+        "snr_smoothed": {
+          "velocity": 232.4328,
+          "jerk": 103.8476,
+          "bandpower_3_6hz": 1561.253
+        },
+        "snr_smoothed_tip": {
+          "velocity": 22201543.5376,
+          "jerk": 294.3448,
+          "bandpower_3_6hz": 878.7962
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.011,
+          "smoothed": 0.0012
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_O72H_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Q31L",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 303.87,
+        "num_frames": 4558,
+        "fps_measured": 12.964,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.00275,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.00275,
+          "transitions_checked": 9091.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.22007,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.42228,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.59884,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.24359,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.44388,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.61726,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 23.551,
+          "jerk": 16.6814,
+          "bandpower_3_6hz": 289.1349
+        },
+        "snr_smoothed": {
+          "velocity": 85.8578,
+          "jerk": 35.4068,
+          "bandpower_3_6hz": 230.7628
+        },
+        "snr_smoothed_tip": {
+          "velocity": 17620930.598,
+          "jerk": 312.4284,
+          "bandpower_3_6hz": 173.863
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0041,
+          "smoothed": 0.0004
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_Q31L_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Q43O",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 306.606,
+        "num_frames": 4599,
+        "fps_measured": 12.509,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.00087,
+          "lr_swap_rate": 0.024141,
+          "id_swap_or_jump_rate": 0.024141,
+          "transitions_checked": 9196.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.10541,
+            "empty_global_fallback_rate": 0.00609
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.23516,
+            "empty_global_fallback_rate": 0.00609
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.39891,
+            "empty_global_fallback_rate": 0.00609
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.12809,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.26457,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.43483,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 11.4386,
+          "jerk": 8.6491,
+          "bandpower_3_6hz": 17.5789
+        },
+        "snr_smoothed": {
+          "velocity": 26.5506,
+          "jerk": 12.5397,
+          "bandpower_3_6hz": 20.6239
+        },
+        "snr_smoothed_tip": {
+          "velocity": 173.6671,
+          "jerk": 51.7966,
+          "bandpower_3_6hz": 179.3113
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0014,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_Q43O_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "R77V",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 303.737,
+        "num_frames": 4556,
+        "fps_measured": 12.611,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.000552,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.000552,
+          "transitions_checked": 9057.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.1671,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.38708,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.56662,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.20144,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.42742,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.60025,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 56.5703,
+          "jerk": 41.1424,
+          "bandpower_3_6hz": 2525.1664
+        },
+        "snr_smoothed": {
+          "velocity": 213.6645,
+          "jerk": 89.2751,
+          "bandpower_3_6hz": 1146.0341
+        },
+        "snr_smoothed_tip": {
+          "velocity": 2306296.2042,
+          "jerk": 172589479.703,
+          "bandpower_3_6hz": 293.9247
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0021,
+          "smoothed": 0.0002
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_R77V_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "U79I",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 306.106,
+        "num_frames": 4591,
+        "fps_measured": 12.365,
+        "survival_rate": 0.99695,
+        "survival_pct": 99.7,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.005196,
+          "lr_swap_rate": 0.016079,
+          "id_swap_or_jump_rate": 0.016079,
+          "transitions_checked": 9046.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.07426,
+            "empty_global_fallback_rate": 0.00566
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.20579,
+            "empty_global_fallback_rate": 0.00566
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.35162,
+            "empty_global_fallback_rate": 0.00566
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.11731,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.25918,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.41392,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 14.7652,
+          "jerk": 8.9222,
+          "bandpower_3_6hz": 47.1072
+        },
+        "snr_smoothed": {
+          "velocity": 62.2091,
+          "jerk": 18.256,
+          "bandpower_3_6hz": 51.7429
+        },
+        "snr_smoothed_tip": {
+          "velocity": 56.8681,
+          "jerk": 17.8927,
+          "bandpower_3_6hz": 26.9548
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0075,
+          "smoothed": 0.0011
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_U79I_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "U88X",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 304.037,
+        "num_frames": 4560,
+        "fps_measured": 12.965,
+        "survival_rate": 0.97303,
+        "survival_pct": 97.3,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.009757,
+          "lr_swap_rate": 0.074378,
+          "id_swap_or_jump_rate": 0.074378,
+          "transitions_checked": 8814.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.08775,
+            "empty_global_fallback_rate": 0.05088
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.20799,
+            "empty_global_fallback_rate": 0.05088
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.32799,
+            "empty_global_fallback_rate": 0.05088
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.17656,
+            "empty_global_fallback_rate": 0.01316
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.31151,
+            "empty_global_fallback_rate": 0.01316
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.43149,
+            "empty_global_fallback_rate": 0.01316
+          }
+        },
+        "snr_raw": {
+          "velocity": 36.8594,
+          "jerk": 20.7921,
+          "bandpower_3_6hz": 313.2295
+        },
+        "snr_smoothed": {
+          "velocity": 136.236,
+          "jerk": 45.7375,
+          "bandpower_3_6hz": 236.1108
+        },
+        "snr_smoothed_tip": {
+          "velocity": 208.7671,
+          "jerk": 66.6035,
+          "bandpower_3_6hz": 343.5317
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0124,
+          "smoothed": 0.0012
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_U88X_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "X36T",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 303.87,
+        "num_frames": 4558,
+        "fps_measured": 12.59,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.01404,
+        "id_swap": {
+          "teleport_rate": 0.005143,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.005143,
+          "transitions_checked": 8749.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.21865,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.38327,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.57151,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.27079,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.43245,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.61304,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 43.663,
+          "jerk": 25.4174,
+          "bandpower_3_6hz": 668.5058
+        },
+        "snr_smoothed": {
+          "velocity": 126.3969,
+          "jerk": 49.8898,
+          "bandpower_3_6hz": 789.0543
+        },
+        "snr_smoothed_tip": {
+          "velocity": 283.7719,
+          "jerk": 104.023,
+          "bandpower_3_6hz": 1597.1146
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.006,
+          "smoothed": 0.0007
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_X36T_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "X85I",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 302.969,
+        "num_frames": 4544,
+        "fps_measured": 12.88,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.001568,
+          "lr_swap_rate": 0.011408,
+          "id_swap_or_jump_rate": 0.011408,
+          "transitions_checked": 8926.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.11196,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.28678,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.46061,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.17119,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.35011,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.5192,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 14.3886,
+          "jerk": 8.7926,
+          "bandpower_3_6hz": 49.6713
+        },
+        "snr_smoothed": {
+          "velocity": 54.5417,
+          "jerk": 17.7488,
+          "bandpower_3_6hz": 48.8573
+        },
+        "snr_smoothed_tip": {
+          "velocity": 8766708.5618,
+          "jerk": 109.9209,
+          "bandpower_3_6hz": 254.3328
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0037,
+          "smoothed": 0.0004
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_X85I_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Y35K",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 304.437,
+        "num_frames": 4566,
+        "fps_measured": 12.625,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.000778,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.000778,
+          "transitions_checked": 8999.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.21351,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.40346,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.58167,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.24324,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.43544,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.60917,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 9.1265,
+          "jerk": 6.6264,
+          "bandpower_3_6hz": 58.4824
+        },
+        "snr_smoothed": {
+          "velocity": 36.9803,
+          "jerk": 14.0997,
+          "bandpower_3_6hz": 62.3033
+        },
+        "snr_smoothed_tip": {
+          "velocity": 15454352.5587,
+          "jerk": 467.7988,
+          "bandpower_3_6hz": 143.097
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.001,
+          "smoothed": 0.0001
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:1",
+        "shard": "primitives/aixsuture_Y35K_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      },
+      {
+        "video_id": "Z62S",
+        "tracker": "sam2_tiny_512",
+        "decoder": "cv2",
+        "duration_s": 304.004,
+        "num_frames": 4560,
+        "fps_measured": 14.31,
+        "survival_rate": 1.0,
+        "survival_pct": 100.0,
+        "flood_rejected_rate": 0.0,
+        "id_swap": {
+          "teleport_rate": 0.002109,
+          "lr_swap_rate": 0.0,
+          "id_swap_or_jump_rate": 0.002109,
+          "transitions_checked": 9007.0
+        },
+        "ring_coverage_14x14_per_frame": {
+          "r0": {
+            "mean_active_patch_fraction": 0.1362,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.3601,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.5604,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "ring_coverage_14x14_tubelets": {
+          "r0": {
+            "mean_active_patch_fraction": 0.22429,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r1": {
+            "mean_active_patch_fraction": 0.45618,
+            "empty_global_fallback_rate": 0.0
+          },
+          "r2": {
+            "mean_active_patch_fraction": 0.64291,
+            "empty_global_fallback_rate": 0.0
+          }
+        },
+        "snr_raw": {
+          "velocity": 18.1619,
+          "jerk": 9.4709,
+          "bandpower_3_6hz": 69.0603
+        },
+        "snr_smoothed": {
+          "velocity": 69.9809,
+          "jerk": 19.6035,
+          "bandpower_3_6hz": 82.0917
+        },
+        "snr_smoothed_tip": {
+          "velocity": 92.2184,
+          "jerk": 25.2045,
+          "bandpower_3_6hz": 138.0191
+        },
+        "bandpower_3_6hz_mean": {
+          "raw": 0.0044,
+          "smoothed": 0.0004
+        },
+        "admissibility": {
+          "velocity": true,
+          "jerk": true,
+          "bandpower_3_6hz": true
+        },
+        "savgol_window_frames": 9,
+        "domain": "aixsuture",
+        "task": "open_suture",
+        "device": "cuda:0",
+        "shard": "primitives/aixsuture_Z62S_sam2_tiny_512.npz",
+        "init_prompts_source": "grounding_dino"
+      }
+    ]
+  },
+  "verdict": {
+    "gate1a_verdict": "PASS",
+    "jigsaws_status": "PASS",
+    "aixsuture_status": "PASS",
+    "note": "Both JIGSAWS and AIxSuture passed survival (>=80%), ID stability, and smoothed SNR checks.",
+    "od1_locked": false
+  },
+  "od1_locked": false,
+  "raw_frames_cached": false,
+  "png_files_written": 0
+}
